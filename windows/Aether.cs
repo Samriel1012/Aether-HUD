@@ -102,8 +102,8 @@ partial class Hud:Form {
  void SyncAudio(){bass.idle=!suspended && music.Checked && status=="IDLE";}
  Hud(){
  FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;TopMost=true;DoubleBuffered=true;
- ClientSize=new Size(288,312);StartPosition=FormStartPosition.Manual;
- Location=new Point(Screen.PrimaryScreen.WorkingArea.Right-294,55);
+ LoadHudSize();ClientSize=HudSize;StartPosition=FormStartPosition.Manual;
+ Location=new Point(Screen.PrimaryScreen.WorkingArea.Right-Width-6,55);
  icon.Icon=SystemIcons.Information;icon.ContextMenu=new ContextMenu();
  LoadPrefs();SetupFx();SetupVoice();SetupPosition();
  icon.ContextMenu.MenuItems.Add("Settings...",delegate{OpenSettings();}).DefaultItem=true;
@@ -214,8 +214,8 @@ partial class Hud:Form {
   }finally{frameSeconds=saved;scale=zoomTarget=1;zoomVelocity=0;}
  }
  void Zoom(Point mouse){
-  mouse=new Point(mouse.X*2/3,mouse.Y*2/3); float dx=mouse.X-CenterX(.4f),dy=mouse.Y-CenterY(.4f);
-  bool compact=shrink && !focused;peek= hover && compact && (dx*dx+dy*dy<37*37 || (peek && new Rectangle(10,9,174,193).Contains(mouse)));
+  mouse=new Point((int)(mouse.X/PixelScale),(int)(mouse.Y/PixelScale)); float dx=mouse.X-CenterX(.4f),dy=mouse.Y-CenterY(.4f);
+  bool compact=shrink && !focused && !sizePreview;peek= hover && compact && (dx*dx+dy*dy<37*37 || (peek && new Rectangle(10,9,174,193).Contains(mouse)));
   over=peek || ((!compact) && new Rectangle(24,20,144,180).Contains(mouse));float target=(intro && motion.Elapsed.TotalSeconds<1.85)||!compact||peek?1f:.4f;
   EaseZoom(target);
 
@@ -236,10 +236,15 @@ partial class Hud:Form {
  IntPtr dc,dib,original;
  Bitmap surface;
  Graphics canvas;
+ void ReleaseSurface(){
+  if(surface==null)return;
+  canvas.Dispose();surface.Dispose();surface=null;
+  SelectObject(dc,original);DeleteObject(dib);DeleteDC(dc);
+ }
  protected override void Dispose(bool disposing){
   if(disposing && surface!=null){
-   foreach(var cache in colors.Values)cache.Dispose();colors.Clear();if(back!=null)back.Dispose();if(tile!=null)tile.Dispose();canvas.Dispose();surface.Dispose();surface=null;
-   SelectObject(dc,original);DeleteObject(dib);DeleteDC(dc);
+   foreach(var cache in colors.Values)cache.Dispose();colors.Clear();if(back!=null)back.Dispose();if(tile!=null)tile.Dispose();ReleaseSurface();
+
   }
   base.Dispose(disposing);
  }
@@ -292,20 +297,22 @@ partial class Hud:Form {
    motion.Elapsed.TotalSeconds-lastWave>.6;
   if(hold && heldBase && heldStatus==status && heldRemaining==remaining && status!="ERROR")return;heldRemaining=remaining;
   heldBase=hold;heldStatus=status;
+  if(surface!=null && surface.Size!=HudSize)ReleaseSurface();
   if(surface==null){
+   int w=HudSize.Width,h=HudSize.Height;
    dc=CreateCompatibleDC(IntPtr.Zero);
    IntPtr data;
-   dib=CreateDIBSection(dc,new int[]{40,288,-312,0x200001,0,0,0,0,0,0,0},0,out data,IntPtr.Zero,0);
+   dib=CreateDIBSection(dc,new int[]{40,w,-h,0x200001,0,0,0,0,0,0,0},0,out data,IntPtr.Zero,0);
    if(dib==IntPtr.Zero)throw new InvalidOperationException("Display buffer unavailable");
    original=SelectObject(dc,dib);
-   surface=new Bitmap(288,312,288*4,System.Drawing.Imaging.PixelFormat.Format32bppPArgb,data);
+   surface=new Bitmap(w,h,w*4,System.Drawing.Imaging.PixelFormat.Format32bppPArgb,data);
    canvas=Graphics.FromImage(surface);
    canvas.SmoothingMode=SmoothingMode.AntiAlias;
    canvas.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
   }
   canvas.ResetTransform();
   canvas.Clear(Color.Transparent);
-  canvas.ScaleTransform(1.5f,1.5f);
+  canvas.ScaleTransform(PixelScale,PixelScale);
   canvas.TranslateTransform(CenterX(scale),CenterY(scale));
   float backdrop=orbital==null?1-fade:(float)Stage(Deployment(motion.Elapsed.TotalSeconds),.24,.79);
   float sizeNow=scale*(orbital==null?1-.94f*fade:.55f+.45f*backdrop);canvas.ScaleTransform(sizeNow,sizeNow);if(orbital==null)canvas.RotateTransform(55*fade);
@@ -468,6 +475,7 @@ SetProcessDPIAware();
   args=new string[0];
  }
  bool automatic=args.Length==1&&args[0]=="--auto";
+ if(args.Length==1 && args[0]=="--size-test"){using(var h=new Hud())h.CheckSizeSlider();return;}
  if(args.Length==1 && args[0]=="--position-test"){using(var h=new Hud())h.CheckPosition();return;}
  if(args.Length==1 && args[0]=="--history-test"){
   string path=Path.GetTempFileName();
@@ -553,7 +561,7 @@ SetProcessDPIAware();
   for(int j=0;j<50;j++)h.Zoom(Point.Empty);
   if(h.scale!=.4f)throw new Exception("compact");
   using(var b=h.Frame())b.Save("compact.png");
-  for(int j=0;j<50;j++)h.Zoom(new Point(212,74));
+  for(int j=0;j<50;j++)h.Zoom(new Point((int)(141*h.PixelScale),(int)(49*h.PixelScale)));
   if(h.scale!=1)throw new Exception("peek");
   using(var b=h.Frame())b.Save("preview.png");using(var big=h.Frame(12))big.Save("Aether-HD.png");
   h.Zoom(Point.Empty);if(h.peek)throw new Exception("leave");

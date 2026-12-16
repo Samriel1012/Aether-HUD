@@ -1,6 +1,6 @@
 import sys,os,json,time,subprocess,shutil,fcntl,math,array,collections
 from pathlib import Path
-from session import Reader,clients,on_ac,terminal_position
+from session import Reader,clients,on_ac,terminal_position,hud_size
 import gi
 for n,v in [('Gtk','3.0'),('Gdk','3.0'),('GtkLayerShell','0.1'),('WebKit2','4.1'),('AyatanaAppIndicator3','0.1')]:gi.require_version(n,v)
 from gi.repository import Gtk,Gdk,GLib,Gio,GObject,GtkLayerShell as Layer,WebKit2 as Web,AyatanaAppIndicator3 as Tray
@@ -12,11 +12,12 @@ ROOT=Path(__file__).resolve().parent
 CFG=Path(os.getenv('XDG_CONFIG_HOME',HOME/'.config'))/'aether'
 CFG.mkdir(exist_ok=True,parents=True)
 prefs=CFG/'settings.json'
-opts=dict(anchor=2,globe=True,battery3D=False,hover=True,compact=True,fullscreen=True,context=True,sound=False,music=True,tilt=True,energy=True,weather=True,label=True,delay=0,volume=35)
+opts=dict(size=100,anchor=2,globe=True,battery3D=False,hover=True,compact=True,fullscreen=True,context=True,sound=False,music=True,tilt=True,energy=True,weather=True,label=True,delay=0,volume=35)
 if prefs.exists():
     try:opts.update(json.loads(prefs.read_text()))
     except ValueError:pass
 if type(opts["anchor"]) is not int or not 0<=opts["anchor"]<=8:opts["anchor"]=2
+if type(opts["size"]) is not int or not 50<=opts["size"]<=150:opts["size"]=100
 def save():prefs.write_text(json.dumps(opts,indent=2))
 def spawn(argv):
     try:return subprocess.Popen(argv,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
@@ -69,7 +70,7 @@ class Bridge(dbus.service.Object):
 
 class Aether:
     def __init__(self,bus,cmd):
-        self.terminal=None;self.placement=None;self.bus=bus;self.focus=None;self.ready=False;self.running=False;self.opened=0;self.music=Music();self.reader=Reader()
+        self.size_dialog=None;self.display_size=(320,344);self.terminal=None;self.placement=None;self.bus=bus;self.focus=None;self.ready=False;self.running=False;self.opened=0;self.music=Music();self.reader=Reader()
         self.demo=time.monotonic() if cmd=='demo' else None
         self.force=cmd=='open';self.paused=False;self.last='IDLE';self.read_at=0;self.next=0;self.payload=None;self.parents=set();self.ac=True;self.stopat=None;self.sfx=None;self.gone=0;self.pointer=False;self.lastcpu=None;self.stats=[0,0];self.statsat=0
         self.bridge=Bridge(bus,'/Hud');self.bridge.owner=self
@@ -90,7 +91,7 @@ class Aether:
     def setup(self):
         if self.web:return
         self.web=Web.WebView();v=self.web
-        v.set_size_request(320,344);v.set_can_focus(False);v.set_background_color(Gdk.RGBA(0,0,0,0))
+        v.set_size_request(*self.display_size);v.set_can_focus(False);v.set_background_color(Gdk.RGBA(0,0,0,0))
         v.get_settings().set_enable_webgl(True)
         v.connect('load-changed',lambda w,e:setattr(self,'ready',e==Web.LoadEvent.FINISHED))
         self.win.add(v)
@@ -106,12 +107,34 @@ class Aether:
             if sid<0:raise RuntimeError('KWin refused the integration script')
             self.bus.get_object('org.kde.KWin','/Scripting/Script'+str(sid)).run()
         except Exception as ex:print('KWin integration unavailable:',ex,file=sys.stderr)
+    def adjust_size(self,_):
+        if self.size_dialog:
+            self.size_dialog.present()
+            return
+        dialog=self.size_dialog=Gtk.Dialog(title='Aether HUD size')
+        dialog.set_border_width(12)
+        slider=Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,50,150,1)
+        slider.set_size_request(300,-1)
+        slider.set_value(opts['size'])
+        slider.connect('format-value',lambda _,n:str(round(n))+'%')
+        slider.connect('value-changed',lambda w:opts.update(size=round(w.get_value())))
+        dialog.get_content_area().add(slider)
+        dialog.add_button('Reset to 100%',1)
+        dialog.add_button('Done',Gtk.ResponseType.CLOSE)
+        def response(_,code):
+            if code==1:slider.set_value(100);return
+            self.size_dialog=None
+            dialog.destroy()
+            save()
+        dialog.connect('response',response)
+        dialog.show_all()
     def menu(self):
         menu=Gtk.Menu()
         def add(label,fn,parent=menu):
             item=Gtk.MenuItem(label=label);item.connect('activate',fn);parent.append(item);return item
         add('Play 28-second demo',lambda _:setattr(self,'demo',time.monotonic()))
         add('Show / hide HUD',self.toggle)
+        add('HUD size...',self.adjust_size)
         item=Gtk.MenuItem(label='Terminal position');menu.append(item)
         sub=Gtk.Menu();item.set_submenu(sub);group=None
         for val,label in enumerate(['Top left','Top center','Top right (default)','Middle left','Center','Middle right','Bottom left','Bottom center','Bottom right']):
@@ -186,9 +209,14 @@ class Aether:
         anchor=opts['anchor'] if self.terminal and self.demo is None else 2
         left,top=10,44
         if g:
-            left,top=max(0,g.width-330),44
+            surface=hud_size(opts['size'],(g.x,g.y,g.width,g.height),self.terminal[1] if self.terminal and self.demo is None else None)
+            if surface!=self.display_size:
+                self.display_size=surface
+                if self.web:self.web.set_size_request(*surface)
+                self.win.resize(*surface)
+            left,top=max(0,g.width-surface[0]-10),44
             if self.terminal and self.demo is None:
-                left,top=terminal_position(self.terminal[1],(g.x,g.y,g.width,g.height),anchor)
+                left,top=terminal_position(self.terminal[1],(g.x,g.y,g.width,g.height),anchor,surface)
             if self.placement!=(left,top):
                 Layer.set_margin(self.win,Layer.Edge.LEFT,left);Layer.set_margin(self.win,Layer.Edge.TOP,top)
                 self.placement=(left,top)
@@ -206,7 +234,7 @@ class Aether:
         if not self.ready:return True
         if not self.running or self.stopat:
             self.win.show_all();self.opened=now;self.stopat=None;self.running=True;self.cue('Startup');self.push({'launch':True});self.payload=None
-        dx=x-(g.x+left+160) if g else 0;dy=y-(g.y+top+160) if g else 0
+        dx=(x-g.x-left)*320/self.display_size[0]-160 if g else 0;dy=(y-g.y-top)*344/self.display_size[1]-160 if g else 0
         self.pointer=bool(opts['hover'] and self.focus and ((dx-91*(anchor%3-1))**2+(dy-91*(anchor//3-1))**2<42**2 or ((self.pointer or pid in self.parents) and abs(dx)<144 and -144<dy<170)))
         if now>=self.statsat:self.metrics();self.statsat=now+1
         state=self.reader.state if self.parents else 'IDLE'
@@ -215,7 +243,7 @@ class Aether:
         if state!=self.last:
             self.cue({'DONE':'Completed','ERROR':'Error','INPUT':'Input','ACTIVE':'Active' if self.last=='IDLE' else None}.get(state));self.last=state
         if self.audio_id is None and state=="IDLE" and opts["music"] and self.demo is None:self.audio_id=GLib.timeout_add(35,self.audio)
-        data=dict(status=state,anchor=anchor,opts=opts,stats=self.stats,context=self.reader.left if self.parents else -1,ac=self.ac,hover=self.pointer,dx=dx,dy=dy,compact=bool(self.parents and self.focus and pid not in self.parents and opts['compact'] and not self.pointer and self.demo==None))
+        data=dict(status=state,anchor=anchor,opts=opts,stats=self.stats,context=self.reader.left if self.parents else -1,ac=self.ac,hover=self.pointer,dx=dx,dy=dy,compact=bool(not self.size_dialog and self.parents and self.focus and pid not in self.parents and opts['compact'] and not self.pointer and self.demo==None))
         key=json.dumps(data)
         if key!=self.payload:self.push(data);self.payload=key
         return True

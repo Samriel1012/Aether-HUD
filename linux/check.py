@@ -38,3 +38,12 @@ for anchor in range(9):
     assert terminal_position((-1750,100,1000,700),screen,anchor)==(left+50,top+20)
 assert terminal_position((0,0,320,344),(0,0,320,344),8)==(0,0)
 print('Terminal placement PASS')
+
+for percent in (50,75,100,125,150):
+    size=hud_size(percent,screen)
+    assert size==(round(3.2*percent),round(3.44*percent))
+    for anchor in range(9):
+        x,y=terminal_position((-1800,80,1000,700),screen,anchor,size)
+        assert 120<=x<=1120-size[0] and 80<=y<=780-size[1]
+assert hud_size(150,screen,(0,0,320,344))==(320,344)
+print('Size and anchor checks PASS')

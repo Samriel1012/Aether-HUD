@@ -62,7 +62,9 @@ partial class Hud {
   focused=Match(id);
   if(focused)terminalWindow=window;
   System.Drawing.Rectangle area;
-  if(TerminalBounds(out area)){
+  bool hasTerminal=TerminalBounds(out area);
+  FitHud(area);
+  if(hasTerminal){
    var target=HudPosition(area,Size,anchorX,anchorY);
    if(Location!=target)Location=target;
   }

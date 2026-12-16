@@ -40,14 +40,14 @@ partial class Hud {
    Point choice=Point.Empty;
    Func<Point,Point> select=delegate(Point mouse){
     var travel=Travel(pick.ClientRectangle,Size);
-    return new Point(Fraction(mouse.X-144-travel.X,travel.Width,anchorX),
-                     Fraction(mouse.Y-141-travel.Y,travel.Height,anchorY));
+    return new Point(Fraction(mouse.X-Width/2-travel.X,travel.Width,anchorX),
+                     Fraction(mouse.Y-(int)(94*PixelScale)-travel.Y,travel.Height,anchorY));
    };
    choice=select(pick.PointToClient(Cursor.Position));
    pick.Paint+=delegate(object sender,PaintEventArgs args){
     var point=HudPosition(pick.ClientRectangle,Size,choice.X,choice.Y);
     args.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-    using(var pen=new Pen(Color.Cyan,2))args.Graphics.DrawEllipse(pen,point.X+24,point.Y+21,240,240);
+    using(var pen=new Pen(Color.Cyan,2))args.Graphics.DrawEllipse(pen,point.X+16*PixelScale,point.Y+14*PixelScale,160*PixelScale,160*PixelScale);
     TextRenderer.DrawText(args.Graphics,"Click to place Aether   /   Esc to cancel",pick.Font,pick.ClientRectangle,
       Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.Top);
    };
@@ -61,18 +61,23 @@ partial class Hud {
   }
  }
  void CheckPosition(){
+  foreach(int percent in new[]{50,75,100,125,150}){
+  requestedSize=percent;
   foreach(var area in new[]{new Rectangle(-1920,50,1280,720),new Rectangle(150,90,900,550),new Rectangle(0,0,288,312)}){
+   FitHud(area);
+   if(shownSize!=Math.Min(100*area.Height/312,percent))throw new Exception("Size fitting");
    foreach(int x in new[]{0,283,500,1000})foreach(int y in new[]{0,500,736,1000}){
     var pt=HudPosition(area,Size,x,y);
     if(!area.Contains(new Rectangle(pt,Size)))throw new Exception("Position outside terminal");
     var moved=area;moved.Offset(525,-142);
     if(HudPosition(moved,Size,x,y)!=new Point(pt.X+525,pt.Y-142))throw new Exception("Move");
     anchorX=x;anchorY=y;scale=.4f;focused=false;intro=false;shrink=hover=true;peek=false;
-    Zoom(new Point((int)(CenterX(.4f)*1.5),(int)(CenterY(.4f)*1.5)));
+    Zoom(new Point((int)(CenterX(.4f)*PixelScale),(int)(CenterY(.4f)*PixelScale)));
     if(!peek)throw new Exception("Compact hover");
    }
   }
-  Console.WriteLine("Terminal position, move and hover PASS");
+  }
+  Console.WriteLine("HUD size, terminal position, move and hover PASS");
  }
  void SetupPosition(){
   try{

@@ -28,3 +28,4 @@ settings.json
 *.pem
 *.key
 terminal-position.txt
+hud-size.txt

@@ -36,7 +36,7 @@ partial class Hud {
   readonly AxisAngleRotation3D[] spin=new AxisAngleRotation3D[3],pitch=new AxisAngleRotation3D[3];
   readonly M.SolidColorBrush light=new M.SolidColorBrush(M.Colors.White);
   readonly ScaleTransform3D expand=new ScaleTransform3D();
-  IntPtr hwnd;int lastX=int.MinValue,lastY;
+  IntPtr hwnd;int lastX=int.MinValue,lastY,lastSide;
   static MeshGeometry3D Band(double radius,double width,double depth,int segments,double fill){
    var mesh=new MeshGeometry3D();
    for(int n=0;n<segments;n++){
@@ -203,9 +203,10 @@ partial class Hud {
   double respiration,deploy=1,orbitOpen=1;
   public void Draw(Hud hud){
    double t=hud.motion.Elapsed.TotalSeconds;
-   int x=hud.Left+(int)Math.Round(hud.CenterX(hud.scale)*1.5)-160;
-   int y=hud.Top+(int)Math.Round(hud.CenterY(hud.scale)*1.5)-160;
-   if(x!=lastX||y!=lastY){SetWindowPos(hwnd,new IntPtr(-1),x,y,320,320,0x10);lastX=x;lastY=y;}
+   int side=(320*hud.shownSize+50)/100;
+   int x=hud.Left+(int)Math.Round(hud.CenterX(hud.scale)*hud.PixelScale)-side/2;
+   int y=hud.Top+(int)Math.Round(hud.CenterY(hud.scale)*hud.PixelScale)-side/2;
+   if(x!=lastX||y!=lastY||side!=lastSide){SetWindowPos(hwnd,new IntPtr(-1),x,y,side,side,0x10);lastSide=side;lastX=x;lastY=y;}
    deploy=hud.Deployment(t);
    orbitOpen=Stage(deploy,.43,1);
    respiration=Math.Sin(t*(2*Math.PI/7));

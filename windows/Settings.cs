@@ -7,6 +7,25 @@ partial class Hud {
  int spin=1;
  Form panel;
  string prefs=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"preferences.txt");
+ int requestedSize=100,shownSize=100;
+ bool sizePreview;
+ string sizeFile=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"hud-size.txt");
+ float PixelScale{get{return shownSize*.015f;}}
+ Size HudSize{get{return new Size((288*shownSize+50)/100,(312*shownSize+50)/100);}}
+ void LoadHudSize(){
+  try{
+   int value;
+   if(File.Exists(sizeFile)&&int.TryParse(File.ReadAllText(sizeFile),out value)&&value>=50&&value<=150)
+    requestedSize=shownSize=value;
+  }catch(IOException){}catch(UnauthorizedAccessException){}
+ }
+ void FitHud(Rectangle area){
+  int value=requestedSize;
+  if(!area.IsEmpty)value=Math.Max(50,Math.Min(value,Math.Min(area.Width*100/288,area.Height*100/312)));
+  if(value==shownSize)return;
+  shownSize=value;heldBase=false;
+  ClientSize=HudSize;
+ }
  void LoadPrefs(){
   if(!File.Exists(prefs))return;
   try{
@@ -21,6 +40,24 @@ partial class Hud {
   try{
    File.WriteAllText(prefs,"v3-"+(shrink?"1":"0")+(hover?"1":"0")+(sparks?"1":"0")+(labels?"1":"0")+(music.Checked?"1":"0")+spin+(intro?"1":"0")+(details?"1":"0")+(spectrum?"1":"0")+(want3D?"1":"0")+(battery3D?"1":"0"));
   }catch(Exception){MessageBox.Show("Could not save settings in the AetherHUD folder.");}
+ }
+ void CheckSizeSlider(){
+  sizeFile=Path.GetTempFileName();
+  try{
+   Show();intro=false;OpenSettings();
+   var slider=System.Linq.Enumerable.Single(System.Linq.Enumerable.OfType<TrackBar>(panel.Controls));
+   foreach(bool gpu in new[]{false,true}){
+    want3D=gpu;ApplyPower(PowerLineStatus.Online);
+    foreach(int pct in new[]{50,73,100,125,150,87}){
+     slider.Value=pct;Render();
+     if(orbital!=null)orbital.Draw(this);
+     if(surface.Size!=HudSize||requestedSize!=pct||ClientSize!=HudSize)throw new Exception("Size preview");
+    }
+   }
+   panel.Close();requestedSize=100;LoadHudSize();
+   if(requestedSize!=87)throw new Exception("Saved size");
+   Console.WriteLine("Size slider preview and persistence PASS");
+  }finally{Drop3D();File.Delete(sizeFile);}
  }
  void OpenSettings(){
   if(panel!=null&&!panel.IsDisposed){panel.WindowState=FormWindowState.Normal;panel.Activate();return;}
@@ -68,8 +105,27 @@ partial class Hud {
   f.Controls.Add(gain);
   f.Controls.Add(new Label{Left=22,Top=622,Text="Volume (%)",AutoSize=true});
   button("Preview",266,615).Click+=delegate{Cue("Completed",true);};
+  foreach(Control item in f.Controls)if(item.Top>=45)item.Top+=48;
+  var sizeLabel=new Label{Left=22,Top=54,Width=113,Height=28,Text="Size "+requestedSize+"%"};
+  var slider=new TrackBar{Left=133,Top=47,Width=181,Minimum=50,Maximum=150,TickFrequency=25,SmallChange=1,LargeChange=5,Value=requestedSize};
+  var reset=new Button{Text="100%",Left=316,Top=46,Width=60,Height=32,FlatStyle=FlatStyle.Flat};
+  f.Controls.AddRange(new Control[]{sizeLabel,slider,reset});
+  int initial=requestedSize;
+  slider.ValueChanged+=delegate{
+   requestedSize=slider.Value;sizeLabel.Text="Size "+requestedSize+"%";
+   sizePreview=true;TrackFocus();
+  };
+  reset.Click+=delegate{slider.Value=100;};
+  f.Deactivate+=delegate{sizePreview=false;};
+  f.FormClosed+=delegate{
+   sizePreview=false;
+   if(initial==requestedSize)return;
+   try{File.WriteAllText(sizeFile,requestedSize.ToString());}
+   catch(Exception e){if(!(e is IOException||e is UnauthorizedAccessException))throw;
+    if(!leaving)MessageBox.Show("Could not save HUD size.");}
+  };
   f.AutoScroll=true;
-  f.ClientSize=new Size(400,Math.Min(724,Screen.PrimaryScreen.WorkingArea.Height-70));
+  f.ClientSize=new Size(400,Math.Min(772,Screen.PrimaryScreen.WorkingArea.Height-70));
   string current=null;bool updating=false;int last=-1;
   Action refresh=delegate{
    modeLabel.Text=mode;updating=true;

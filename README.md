@@ -4,6 +4,10 @@ A desktop overlay that turns local Codex activity into a moving glass globe. The
 
 Open [the offline demo](demo/Aether%20Demo.html) in a browser for a simulated tour of the earlier 2D HUD. Keep the adjacent `demo/frames` folder with the HTML file. The 3D globe runs in the desktop app.
 
+## Resize the HUD
+
+On Windows, open **Settings** from the tray icon and move **Size**. On KDE Plasma, choose **HUD size** in the tray menu. Preview 50% to 150%, use **100%** to reset, and select **Done** to save. The HUD can shrink temporarily to fit the terminal and restores the chosen size when space permits. The minimum size is 50%.
+
 ## Position the HUD
 
 Focus the terminal running Codex, then open **Terminal position** from the Aether tray icon. Choose one of nine positions. **Top right** restores the default. Aether remembers the choice across restarts and follows the terminal as it moves or resizes.

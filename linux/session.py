@@ -1,16 +1,23 @@
 import json,os,datetime,time,re
 from pathlib import Path
 
-def terminal_position(frame, screen, anchor):
+def hud_size(percent,screen,frame=None):
+    w,h=screen[2:]
+    if frame:w,h=min(w,frame[2]),min(h,frame[3])
+    value=max(50,min(percent,int(w*100/320),int(h*100/344)))
+    return round(320*value/100),round(344*value/100)
+
+def terminal_position(frame, screen, anchor, size=(320,344)):
+    sw,sh=size
     # Coordinates are logical pixels relative to the layer surface output.
     x,y,w,h=frame
     ox,oy,width,height=screen
     col,row=anchor%3,anchor//3
-    top=min(44,max(0,h-344-8))
-    left=min(10,max(0,(w-320)//2))
-    px=x-ox+left+max(0,w-320-2*left)*col/2
-    py=y-oy+top+max(0,h-344-top-8)*row/2
-    return round(max(0,min(width-320,px))),round(max(0,min(height-344,py)))
+    top=min(44,max(0,h-sh-8))
+    left=min(10,max(0,(w-sw)//2))
+    px=x-ox+left+max(0,w-sw-2*left)*col/2
+    py=y-oy+top+max(0,h-sh-top-8)*row/2
+    return round(max(0,min(width-sw,px))),round(max(0,min(height-sh,py)))
 
 def clients(proc=Path('/proc')):
     result=set()
