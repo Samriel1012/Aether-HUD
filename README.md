@@ -1,4 +1,4 @@
-# Aether HUD
+<h1 align="center"><img src="media/aether-core.png" alt="" width="84"><br>Aether HUD</h1>
 
 A desktop overlay that turns local Codex activity into a moving glass globe. The core pulses while Codex works, and the globe shrinks when you switch away from the terminal. Hover to expand it again.
 
