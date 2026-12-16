@@ -1,0 +1,39 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Aether HUD demo</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#080c12;color:#edf4ff;font:15px system-ui;min-height:100svh;display:grid;place-items:center}main{width:min(94vw,760px);text-align:center;padding:22px 0}header{font:600 14px monospace;letter-spacing:5px;color:#bbcada}img{display:block;width:min(54vh,90vw,480px);margin:8px auto;aspect-ratio:1}button{font:inherit;background:#101824;color:#becde0;border:1px solid #273447;border-radius:9px;padding:8px 12px;cursor:pointer}button:hover,button[aria-current=true]{color:white;border-color:#8fcfff;background:#1c3248}nav,section{display:flex;gap:7px;justify-content:center;flex-wrap:wrap}section{align-items:center;margin:18px auto;width:94%}input{flex:1;min-width:70px;accent-color:#a0dfff}small{color:#a4b8cf;font:13px monospace}footer{margin-top:20px;color:#97a8bc;font-size:13px}</style>
+<main><header>AETHER &nbsp; / &nbsp; HUD DEMO</header><img alt="Animated Codex status indicator" id="hud"><section><button id="play">Pause</button><button id="again">Replay</button><input aria-label="Position" type="range" value="0" min="0" id="seek"><small id="time"></small></section><nav id="states"></nav><footer>Simulated activity &nbsp; · &nbsp; Space to pause or resume &nbsp; · &nbsp; F for fullscreen</footer></main>
+<script>
+const names=['Startup','Idle','Active','Working','Coding','Running','Input','Error','Offline','Retry','Completed','Exit'],starts=[0,2,5,7,9,12,15,17,19,21,23,27],fps=18,frames=[];
+</script>
+<script src="frames/part-01.js"></script>
+<script src="frames/part-02.js"></script>
+<script src="frames/part-03.js"></script>
+<script src="frames/part-04.js"></script>
+<script src="frames/part-05.js"></script>
+<script src="frames/part-06.js"></script>
+<script src="frames/part-07.js"></script>
+<script src="frames/part-08.js"></script>
+<script src="frames/part-09.js"></script>
+<script src="frames/part-10.js"></script>
+<script src="frames/part-11.js"></script>
+<script src="frames/part-12.js"></script>
+<script src="frames/part-13.js"></script>
+<script src="frames/part-14.js"></script>
+<script src="frames/part-15.js"></script>
+<script src="frames/part-16.js"></script>
+<script src="frames/part-17.js"></script>
+<script src="frames/part-18.js"></script>
+<script src="frames/part-19.js"></script>
+<script src="frames/part-20.js"></script>
+<script src="frames/part-21.js"></script>
+<script>
+const $=id=>document.getElementById(id),buttons=names.map((n,i)=>{let b=document.createElement('button');b.textContent=n;b.onclick=()=>go(starts[i]*fps,true);$('states').append(b);return b});
+let pos=0,run=true,t0=performance.now(),last=-1;
+$('seek').max=frames.length-1;
+function go(p,r){pos=p;run=r;t0=performance.now()-p*1000/fps;$('play').textContent=r?'Pause':'Play'}
+$('again').onclick=()=>go(0,true);$('play').onclick=()=>go(pos>=frames.length-1?0:pos,!run);$('seek').oninput=e=>go(+e.target.value,false);
+document.addEventListener('keydown',e=>{if(e.key===' '){e.preventDefault();$('play').click()}if(e.key==='f')document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()});
+function draw(now){if(run)pos=Math.max(0,Math.floor((now-t0)*fps/1000));if(pos>=frames.length)go(frames.length-1,false);
+if(pos!==last){last=pos;$('hud').src='data:image/jpeg;base64,'+frames[pos];$('seek').value=pos;$('time').textContent='0:'+String(Math.floor(pos/fps)).padStart(2,'0')+' / 0:28';buttons.forEach((b,i)=>b.setAttribute('aria-current',pos>=starts[i]*fps&&pos<(starts[i+1]||28)*fps))}requestAnimationFrame(draw)}
+requestAnimationFrame(draw)
+</script></html>
+

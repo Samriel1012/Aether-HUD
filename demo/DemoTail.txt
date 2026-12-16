@@ -1,0 +1,10 @@
+﻿];const $=id=>document.getElementById(id),buttons=names.map((n,i)=>{let b=document.createElement('button');b.textContent=n;b.onclick=()=>go(starts[i]*fps,true);$('states').append(b);return b});
+let pos=0,run=true,t0=performance.now(),last=-1;
+$('seek').max=frames.length-1;
+function go(p,r){pos=p;run=r;t0=performance.now()-p*1000/fps;$('play').textContent=r?'Pause':'Play'}
+$('again').onclick=()=>go(0,true);$('play').onclick=()=>go(pos>=frames.length-1?0:pos,!run);$('seek').oninput=e=>go(+e.target.value,false);
+document.addEventListener('keydown',e=>{if(e.key===' '){e.preventDefault();$('play').click()}if(e.key==='f')document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()});
+function draw(now){if(run)pos=Math.max(0,Math.floor((now-t0)*fps/1000));if(pos>=frames.length)go(frames.length-1,false);
+if(pos!==last){last=pos;$('hud').src='data:image/jpeg;base64,'+frames[pos];$('seek').value=pos;$('time').textContent='0:'+String(Math.floor(pos/fps)).padStart(2,'0')+' / 0:28';buttons.forEach((b,i)=>b.setAttribute('aria-current',pos>=starts[i]*fps&&pos<(starts[i+1]||28)*fps))}requestAnimationFrame(draw)}
+requestAnimationFrame(draw)
+</script></html>

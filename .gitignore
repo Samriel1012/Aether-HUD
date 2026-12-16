@@ -1,0 +1,29 @@
+# Outputs and test captures
+/windows/build/
+/Aether-CachyOS.pyz
+/demo/demo-frame.jpg
+*.exe
+*.pdb
+*.dll
+*.log
+__pycache__/
+*.py[cod]
+.vs/
+.venv/
+.DS_Store
+Thumbs.db
+
+# Machine-specific settings, sessions and credentials
+preferences.txt
+effects.txt
+sound-volume.txt
+sync-*.txt
+voice.enabled
+settings.json
+.codex/
+*.jsonl
+.env
+.env.*
+*.pfx
+*.pem
+*.key

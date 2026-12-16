@@ -1,0 +1,32 @@
+from session import *
+import tempfile
+r=Reader()
+def send(name,seconds=1,**props):
+    r.event(dict(timestamp=datetime.datetime.fromtimestamp(r.start+seconds,datetime.timezone.utc).isoformat(),payload=dict(type=name,**props)))
+    return r.state
+assert send('task_complete',-1)=='IDLE'
+assert send('task_started')=='ACTIVE'
+assert send('function_call',name2='tool',arguments='exec_command')=='RUNNING'
+assert send('custom_tool_call',input='apply_patch')=='CODING'
+assert send('function_call_output',output='Exit code: 1')=='ERROR'
+assert send('task_complete')=='DONE'
+send('token_count',info={'model_context_window':1000,'last_token_usage':{'total_tokens':250}})
+assert r.left==75
+with tempfile.TemporaryDirectory() as tmp:
+    p=Path(tmp)
+    assert on_ac(p)
+    (p/'type').write_text('Battery')
+    # Simulated laptop power supply
+    battery=p/'power'/'bat';battery.mkdir(parents=True)
+    (battery/'type').write_text('Battery')
+    assert not on_ac(p/'power')
+    (battery/'online').write_text('1')
+    assert on_ac(p/'power')
+    r.root=p
+    f=p/'2020/01/01'/'rollout-test.jsonl'
+    f.parent.mkdir(parents=True)
+    line=json.dumps({'timestamp':datetime.datetime.now(datetime.timezone.utc).isoformat(),'payload':{'type':'task_started'}})
+    f.write_bytes(line.encode());assert r.read()=='IDLE'
+    with f.open('ab') as w:w.write(b'\n')
+    assert r.read()=='ACTIVE'
+print('Aether session, power and log tests passed')
