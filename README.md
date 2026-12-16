@@ -10,6 +10,16 @@ A desktop overlay that turns local Codex activity into a moving glass globe. The
 
 Open [the offline demo](demo/Aether%20Demo.html) in a browser for a simulated tour of the earlier 2D HUD. Keep the adjacent `demo/frames` folder with the HTML file. The 3D globe runs in the desktop app.
 
+## Download v0.2.0-beta
+
+- Extract the ZIP and run `AetherFlow.exe`. [Windows x64](https://github.com/Samriel1012/Aether-HUD/releases/download/v0.2.0-beta/Aether-HUD-v0.2.0-Windows-x64.zip)
+- Run the installer with `python3` from a KDE Plasma Wayland session. [CachyOS](https://github.com/Samriel1012/Aether-HUD/releases/download/v0.2.0-beta/Aether-HUD-v0.2.0-CachyOS.pyz)
+- Run the 2D companion preview inside the ChromeOS Linux environment. Setup instructions are in `chromebook/README.md` inside the source archive. Native Chromebook testing is pending. [ARM64 Chromebook preview](https://github.com/Samriel1012/Aether-HUD/releases/download/v0.2.0-beta/Aether-HUD-Chromebook-ARM64-preview.pyz)
+
+[Release page](https://github.com/Samriel1012/Aether-HUD/releases/tag/v0.2.0-beta) · [Matching source archive](https://github.com/Samriel1012/Aether-HUD/releases/download/v0.2.0-beta/Aether-HUD-v0.2.0-source.zip) · [SHA-256 checksums](https://github.com/Samriel1012/Aether-HUD/releases/download/v0.2.0-beta/SHA256SUMS.txt)
+
+In this beta, **Settings → State colors** lets you customize the palette. The glass strands move aside on **Job completed**, and the HUD slides away after five seconds outside the Codex terminal. Hover over the rounded peek tab to bring it back, or drag the tab to reposition it.
+
 ## Resize the HUD
 
 On Windows, open **Settings** from the tray icon and move **Size**. On KDE Plasma, choose **HUD size** in the tray menu. Preview 50% to 150%, use **100%** to reset, and select **Done** to save. The HUD can shrink temporarily to fit the terminal and restores the chosen size when space permits. The minimum size is 50%.
@@ -22,7 +32,7 @@ On Windows, choose **Place with mouse** and click inside the highlighted termina
 
 On KDE Plasma, the presets use the most recent Codex terminal geometry reported by KWin. Allow at least 320 by 344 logical pixels. Without KWin integration, the HUD uses its usual top-right screen position. Terminals with multiple tabs or windows sharing a process may be indistinguishable.
 
-## Windows
+## Build Windows from the main branch
 
 Use 64-bit Windows with the .NET Framework 4.x compiler, WPF, System.Speech and Python 3.9 or newer. Run these commands from the project root in PowerShell.
 
@@ -37,7 +47,7 @@ Run `AetherFlow.exe --start` to also start a background watcher that launches th
 
 To compile the optional notification companion, run `python windows/build.py --alerts`. This requires Windows Runtime metadata. Compilation alone does not register the package or grant notification access.
 
-## CachyOS with KDE Plasma and Wayland
+## Build for CachyOS from the main branch
 
 From the project root, build and check the transferable installer with Python 3.
 
