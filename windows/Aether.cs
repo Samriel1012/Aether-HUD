@@ -10,7 +10,7 @@ partial class Hud:Form {
  static string SessionRoot(){
   string home=Environment.GetEnvironmentVariable("CODEX_HOME");
   if(string.IsNullOrWhiteSpace(home))
-   home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".codex");
+   home=Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE") ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".codex");
   return Path.Combine(home,"sessions");
  }
  string root=SessionRoot(),file="",status="IDLE";
