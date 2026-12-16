@@ -3,7 +3,8 @@ let previous="";
 function update(){
  const w=workspace.activeWindow,p=workspace.cursorPos;
  const o=w && w.output, g=o && o.geometry;
- let values=[w?Number(w.pid):0,!!(w&&w.fullScreen),p.x,p.y,g?g.x:0,g?g.y:0,g?g.width:0,g?g.height:0];
+ const f=w&&w.frameGeometry;
+ let values=[w?Number(w.pid):0,!!(w&&w.fullScreen),p.x,p.y,g?g.x:0,g?g.y:0,g?g.width:0,g?g.height:0,f?f.x:0,f?f.y:0,f?f.width:0,f?f.height:0];
  const key=values.join(",");
  if(key===previous)return;
  previous=key;

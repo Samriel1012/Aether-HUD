@@ -27,3 +27,4 @@ settings.json
 *.pfx
 *.pem
 *.key
+terminal-position.txt

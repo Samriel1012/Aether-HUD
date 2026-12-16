@@ -203,8 +203,8 @@ partial class Hud {
   double respiration,deploy=1,orbitOpen=1;
   public void Draw(Hud hud){
    double t=hud.motion.Elapsed.TotalSeconds;
-   int x=hud.Left+(int)Math.Round((171-75*hud.scale)*1.5)-160;
-   int y=hud.Top+(int)Math.Round((19+75*hud.scale)*1.5)-160;
+   int x=hud.Left+(int)Math.Round(hud.CenterX(hud.scale)*1.5)-160;
+   int y=hud.Top+(int)Math.Round(hud.CenterY(hud.scale)*1.5)-160;
    if(x!=lastX||y!=lastY){SetWindowPos(hwnd,new IntPtr(-1),x,y,320,320,0x10);lastX=x;lastY=y;}
    deploy=hud.Deployment(t);
    orbitOpen=Stage(deploy,.43,1);

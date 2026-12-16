@@ -41,15 +41,32 @@ partial class Hud {
   try{client=Process.GetProcessById(chosen);terminalPid=host;return true;}catch(ArgumentException){return false;}
  }
  bool Match(int id){return id!=0 && id==terminalPid;}
+ IntPtr terminalWindow;
+ [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+ [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+ bool TerminalBounds(out System.Drawing.Rectangle area){
+  area=System.Drawing.Rectangle.Empty;
+  int pid;
+  GetWindowThreadProcessId(terminalWindow,out pid);
+  if(!Match(pid)||!IsWindowVisible(terminalWindow)||IsIconic(terminalWindow))return false;
+  RectangleNative r;
+  var origin=System.Drawing.Point.Empty;
+  if(!GetClientRect(terminalWindow,out r)||!ClientToScreen(terminalWindow,ref origin)||r.right<1||r.bottom<1)return false;
+  area=new System.Drawing.Rectangle(origin.X,origin.Y,r.right,r.bottom);
+  return true;
+ }
  void TrackFocus(){
   int id;
   var window=GetForegroundWindow();
   GetWindowThreadProcessId(window,out id);
-  focused=Match(id);SuspendForScreen(Fullscreen(window));
-  RectangleNative r;
-  if(!focused||!GetWindowRect(window,out r))return;
-  int x=r.right-Width-8,y=r.top+48;
-  if(Left!=x||Top!=y)Location=new System.Drawing.Point(x,y);
+  focused=Match(id);
+  if(focused)terminalWindow=window;
+  System.Drawing.Rectangle area;
+  if(TerminalBounds(out area)){
+   var target=HudPosition(area,Size,anchorX,anchorY);
+   if(Location!=target)Location=target;
+  }
+  SuspendForScreen(Fullscreen(window));
  }
  void MeasureCost(){
   using(var p=Process.GetCurrentProcess()){

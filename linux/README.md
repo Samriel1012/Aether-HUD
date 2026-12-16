@@ -16,4 +16,4 @@ The tray settings for 3D on AC power and Allow 3D on battery are independent. Ba
 
     GDK_BACKEND=wayland python3 ~/.local/share/aether-hud/hud.py demo
 
-Linux scope: the Windows speech engine, F8 prompt injection, and Windows notification companion are not included. The compact HUD uses your terminal process's focus, not its selected tab. The overlay appears on one screen. The 3D renderer and animations are a Linux adaptation. Logo outline from Lobe Icons, license included.
+Linux scope: the Windows speech engine, F8 prompt injection, and Windows notification companion are not included. The compact HUD uses your terminal process's focus, not its selected tab. The tray menu offers nine terminal positions using the last focused Codex window reported by KWin. The overlay appears on one screen at a time. The 3D renderer and animations are a Linux adaptation. Logo outline from Lobe Icons, license included.

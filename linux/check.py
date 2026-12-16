@@ -30,3 +30,11 @@ with tempfile.TemporaryDirectory() as tmp:
     with f.open('ab') as w:w.write(b'\n')
     assert r.read()=='ACTIVE'
 print('Aether session, power and log tests passed')
+
+screen=(-1920,0,1920,1080)
+for anchor in range(9):
+    left,top=terminal_position((-1800,80,1000,700),screen,anchor)
+    assert 120<=left<=800 and 80<=top<=436
+    assert terminal_position((-1750,100,1000,700),screen,anchor)==(left+50,top+20)
+assert terminal_position((0,0,320,344),(0,0,320,344),8)==(0,0)
+print('Terminal placement PASS')

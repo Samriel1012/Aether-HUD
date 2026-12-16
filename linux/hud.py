@@ -1,6 +1,6 @@
 import sys,os,json,time,subprocess,shutil,fcntl,math,array,collections
 from pathlib import Path
-from session import Reader,clients,on_ac
+from session import Reader,clients,on_ac,terminal_position
 import gi
 for n,v in [('Gtk','3.0'),('Gdk','3.0'),('GtkLayerShell','0.1'),('WebKit2','4.1'),('AyatanaAppIndicator3','0.1')]:gi.require_version(n,v)
 from gi.repository import Gtk,Gdk,GLib,Gio,GObject,GtkLayerShell as Layer,WebKit2 as Web,AyatanaAppIndicator3 as Tray
@@ -12,10 +12,11 @@ ROOT=Path(__file__).resolve().parent
 CFG=Path(os.getenv('XDG_CONFIG_HOME',HOME/'.config'))/'aether'
 CFG.mkdir(exist_ok=True,parents=True)
 prefs=CFG/'settings.json'
-opts=dict(globe=True,battery3D=False,hover=True,compact=True,fullscreen=True,context=True,sound=False,music=True,tilt=True,energy=True,weather=True,label=True,delay=0,volume=35)
+opts=dict(anchor=2,globe=True,battery3D=False,hover=True,compact=True,fullscreen=True,context=True,sound=False,music=True,tilt=True,energy=True,weather=True,label=True,delay=0,volume=35)
 if prefs.exists():
     try:opts.update(json.loads(prefs.read_text()))
     except ValueError:pass
+if type(opts["anchor"]) is not int or not 0<=opts["anchor"]<=8:opts["anchor"]=2
 def save():prefs.write_text(json.dumps(opts,indent=2))
 def spawn(argv):
     try:return subprocess.Popen(argv,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
@@ -58,7 +59,7 @@ class Bridge(dbus.service.Object):
     def Focus(self,values):
         try:
             a=json.loads(values)
-            if len(a)==8 and all(isinstance(x,(float,int)) for x in a):self.owner.focus=a
+            if len(a)==12 and all(isinstance(x,(float,int)) for x in a):self.owner.focus=a
         except (ValueError,TypeError):pass
     @dbus.service.method('org.aether.Hud',in_signature='s',out_signature='')
     def Action(self,cmd):
@@ -68,13 +69,13 @@ class Bridge(dbus.service.Object):
 
 class Aether:
     def __init__(self,bus,cmd):
-        self.bus=bus;self.focus=None;self.ready=False;self.running=False;self.opened=0;self.music=Music();self.reader=Reader()
+        self.terminal=None;self.placement=None;self.bus=bus;self.focus=None;self.ready=False;self.running=False;self.opened=0;self.music=Music();self.reader=Reader()
         self.demo=time.monotonic() if cmd=='demo' else None
         self.force=cmd=='open';self.paused=False;self.last='IDLE';self.read_at=0;self.next=0;self.payload=None;self.parents=set();self.ac=True;self.stopat=None;self.sfx=None;self.gone=0;self.pointer=False;self.lastcpu=None;self.stats=[0,0];self.statsat=0
         self.bridge=Bridge(bus,'/Hud');self.bridge.owner=self
         self.win=Gtk.Window();w=self.win;w.set_decorated(False)
         Layer.init_for_window(w);Layer.set_namespace(w,'aether-hud');Layer.set_layer(w,Layer.Layer.OVERLAY)
-        for edge,margin in [(Layer.Edge.TOP,44),(Layer.Edge.RIGHT,10)]:
+        for edge,margin in [(Layer.Edge.TOP,44),(Layer.Edge.LEFT,10)]:
             Layer.set_anchor(w,edge,True);Layer.set_margin(w,edge,margin)
         Layer.set_keyboard_mode(w,Layer.KeyboardMode.NONE)
         w.set_default_size(320,344);w.set_app_paintable(True)
@@ -111,6 +112,11 @@ class Aether:
             item=Gtk.MenuItem(label=label);item.connect('activate',fn);parent.append(item);return item
         add('Play 28-second demo',lambda _:setattr(self,'demo',time.monotonic()))
         add('Show / hide HUD',self.toggle)
+        item=Gtk.MenuItem(label='Terminal position');menu.append(item)
+        sub=Gtk.Menu();item.set_submenu(sub);group=None
+        for val,label in enumerate(['Top left','Top center','Top right (default)','Middle left','Center','Middle right','Bottom left','Bottom center','Bottom right']):
+            r=Gtk.RadioMenuItem.new_with_label_from_widget(group,label);group=r
+            r.set_active(opts['anchor']==val);r.connect('toggled',self.choose,'anchor',val);sub.append(r)
         for label,key in [('3D on AC power','globe'),('Allow 3D on battery','battery3D'),('Expand on hover','hover'),('Compact outside Codex','compact'),('Hide in fullscreen','fullscreen'),('Context remaining','context'),('Cursor tilt','tilt'),('Energy pulses','energy'),('Error sparks','weather'),('Status label','label'),('Sound effects','sound'),('React to playback audio','music')]:
             i=Gtk.CheckMenuItem(label=label);i.set_active(opts[key]);i.connect('toggled',self.option,key);menu.append(i)
         for label,key,values in [('Visual delay (ms)','delay',range(0,501,20)),('Sound volume (%)','volume',[10,20,35,50,65,80,100])]:
@@ -164,9 +170,28 @@ class Aether:
         if self.demo!=None and now-self.demo>=28:self.demo=None
         wanted=(bool(self.parents) or self.force) and not self.paused or self.demo!=None
         if wanted and not self.web:self.setup()
-        pid,full,x,y,ox,oy,width,height=self.focus or [0,False,0,0,0,0,0,0]
+        pid,full,x,y,ox,oy,width,height,*frame=self.focus or [0,False,0,0,0,0,0,0,0,0,0,0]
+        if pid in self.parents and frame[2]>0 and frame[3]>0 and self.demo is None:
+            self.terminal=(pid,frame,ox,oy,width,height)
+        elif self.terminal and self.terminal[0] not in self.parents:self.terminal=None
         monitor=self.win.get_display().get_monitor_at_window(self.win.get_window()) if self.win.get_realized() else self.win.get_display().get_monitor(0)
         g=monitor.get_geometry() if monitor else None
+        if self.terminal and self.demo is None:
+            _,_,tx,ty,tw,th=self.terminal
+            if tw>0 and th>0:
+                target=self.win.get_display().get_monitor_at_point(int(tx+tw/2),int(ty+th/2))
+                if target and (not g or (g.x,g.y)!=(tx,ty)):
+                    Layer.set_monitor(self.win,target);g=target.get_geometry()
+                    self.placement=None
+        anchor=opts['anchor'] if self.terminal and self.demo is None else 2
+        left,top=10,44
+        if g:
+            left,top=max(0,g.width-330),44
+            if self.terminal and self.demo is None:
+                left,top=terminal_position(self.terminal[1],(g.x,g.y,g.width,g.height),anchor)
+            if self.placement!=(left,top):
+                Layer.set_margin(self.win,Layer.Edge.LEFT,left);Layer.set_margin(self.win,Layer.Edge.TOP,top)
+                self.placement=(left,top)
         same=g and g.x==ox and g.y==oy
         hidden=bool(full and same and opts['fullscreen'])
         if not wanted or hidden:
@@ -181,8 +206,8 @@ class Aether:
         if not self.ready:return True
         if not self.running or self.stopat:
             self.win.show_all();self.opened=now;self.stopat=None;self.running=True;self.cue('Startup');self.push({'launch':True});self.payload=None
-        dx=x-(g.x+g.width-170) if g else 0;dy=y-(g.y+204) if g else 0
-        self.pointer=bool(opts['hover'] and self.focus and ((dx-91)**2+(dy+91)**2<42**2 or ((self.pointer or pid in self.parents) and abs(dx)<144 and -144<dy<170)))
+        dx=x-(g.x+left+160) if g else 0;dy=y-(g.y+top+160) if g else 0
+        self.pointer=bool(opts['hover'] and self.focus and ((dx-91*(anchor%3-1))**2+(dy-91*(anchor//3-1))**2<42**2 or ((self.pointer or pid in self.parents) and abs(dx)<144 and -144<dy<170)))
         if now>=self.statsat:self.metrics();self.statsat=now+1
         state=self.reader.state if self.parents else 'IDLE'
         if self.demo!=None:
@@ -190,7 +215,7 @@ class Aether:
         if state!=self.last:
             self.cue({'DONE':'Completed','ERROR':'Error','INPUT':'Input','ACTIVE':'Active' if self.last=='IDLE' else None}.get(state));self.last=state
         if self.audio_id is None and state=="IDLE" and opts["music"] and self.demo is None:self.audio_id=GLib.timeout_add(35,self.audio)
-        data=dict(status=state,opts=opts,stats=self.stats,context=self.reader.left if self.parents else -1,ac=self.ac,hover=self.pointer,dx=dx,dy=dy,compact=bool(self.parents and self.focus and pid not in self.parents and opts['compact'] and not self.pointer and self.demo==None))
+        data=dict(status=state,anchor=anchor,opts=opts,stats=self.stats,context=self.reader.left if self.parents else -1,ac=self.ac,hover=self.pointer,dx=dx,dy=dy,compact=bool(self.parents and self.focus and pid not in self.parents and opts['compact'] and not self.pointer and self.demo==None))
         key=json.dumps(data)
         if key!=self.payload:self.push(data);self.payload=key
         return True

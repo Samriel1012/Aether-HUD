@@ -49,7 +49,7 @@ function draw(now){
  if(dt<(fast?.014:d.compact?.064:.029))return;last=now;
  let k=1-Math.exp(-dt*8),state=d.status,target=palette[state]||palette.ACTIVE;
  if(ending===null)easeZoom(d.compact&&t>1.8?.4:1,dt);
- let s=scale*(1-.95*fade*fade),x=160+91*(1-scale)/.6,y=160-91*(1-scale)/.6;
+ let s=scale*(1-.95*fade*fade),offset=91*(1-scale)/.6,anchor=d.anchor??2,x=160+(anchor%3-1)*offset,y=160+(Math.floor(anchor/3)-1)*offset;
  speed+=((rates[state]||25)-speed)*k;angle+=speed*dt*pi/180;
  col=col.map((v,i)=>v+k*(target[i]-v));
  let rgb=col.map(Math.round).join(','),a=v=>'rgba('+rgb+','+v+')',ice='rgb('+col.map(v=>Math.round(145+v*.42)).join(',')+')';

@@ -1,6 +1,17 @@
 import json,os,datetime,time,re
 from pathlib import Path
 
+def terminal_position(frame, screen, anchor):
+    # Coordinates are logical pixels relative to the layer surface output.
+    x,y,w,h=frame
+    ox,oy,width,height=screen
+    col,row=anchor%3,anchor//3
+    top=min(44,max(0,h-344-8))
+    left=min(10,max(0,(w-320)//2))
+    px=x-ox+left+max(0,w-320-2*left)*col/2
+    py=y-oy+top+max(0,h-344-top-8)*row/2
+    return round(max(0,min(width-320,px))),round(max(0,min(height-344,py)))
+
 def clients(proc=Path('/proc')):
     result=set()
     for p in proc.iterdir():

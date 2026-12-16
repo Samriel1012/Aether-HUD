@@ -4,6 +4,14 @@ A desktop overlay that turns local Codex activity into a moving glass globe. The
 
 Open [the offline demo](demo/Aether%20Demo.html) in a browser for a simulated tour of the earlier 2D HUD. Keep the adjacent `demo/frames` folder with the HTML file. The 3D globe runs in the desktop app.
 
+## Position the HUD
+
+Focus the terminal running Codex, then open **Terminal position** from the Aether tray icon. Choose one of nine positions. **Top right** restores the default. Aether remembers the choice across restarts and follows the terminal as it moves or resizes.
+
+On Windows, choose **Place with mouse** and click inside the highlighted terminal to set a custom position. Press Esc to cancel. The HUD remains click-through during normal use. Leave at least 288 by 312 pixels of client space for the expanded HUD.
+
+On KDE Plasma, the presets use the most recent Codex terminal geometry reported by KWin. Allow at least 320 by 344 logical pixels. Without KWin integration, the HUD uses its usual top-right screen position. Terminals with multiple tabs or windows sharing a process may be indistinguishable.
+
 ## Windows
 
 Use 64-bit Windows with the .NET Framework 4.x compiler, WPF, System.Speech and Python 3.9 or newer. Run these commands from the project root in PowerShell.

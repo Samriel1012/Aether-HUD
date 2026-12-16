@@ -105,7 +105,7 @@ partial class Hud:Form {
  ClientSize=new Size(288,312);StartPosition=FormStartPosition.Manual;
  Location=new Point(Screen.PrimaryScreen.WorkingArea.Right-294,55);
  icon.Icon=SystemIcons.Information;icon.ContextMenu=new ContextMenu();
- LoadPrefs();SetupFx();SetupVoice();
+ LoadPrefs();SetupFx();SetupVoice();SetupPosition();
  icon.ContextMenu.MenuItems.Add("Settings...",delegate{OpenSettings();}).DefaultItem=true;
  icon.DoubleClick+=delegate{OpenSettings();};
  icon.ContextMenu.MenuItems.Add("-");
@@ -214,7 +214,7 @@ partial class Hud:Form {
   }finally{frameSeconds=saved;scale=zoomTarget=1;zoomVelocity=0;}
  }
  void Zoom(Point mouse){
-  mouse=new Point(mouse.X*2/3,mouse.Y*2/3); int dx=mouse.X-141,dy=mouse.Y-49;
+  mouse=new Point(mouse.X*2/3,mouse.Y*2/3); float dx=mouse.X-CenterX(.4f),dy=mouse.Y-CenterY(.4f);
   bool compact=shrink && !focused;peek= hover && compact && (dx*dx+dy*dy<37*37 || (peek && new Rectangle(10,9,174,193).Contains(mouse)));
   over=peek || ((!compact) && new Rectangle(24,20,144,180).Contains(mouse));float target=(intro && motion.Elapsed.TotalSeconds<1.85)||!compact||peek?1f:.4f;
   EaseZoom(target);
@@ -225,7 +225,7 @@ partial class Hud:Form {
   using(var g=Graphics.FromImage(b)){
    g.SmoothingMode=SmoothingMode.AntiAlias;
    g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-   g.ScaleTransform(factor,factor);g.TranslateTransform(171-75*scale,19+75*scale);
+   g.ScaleTransform(factor,factor);g.TranslateTransform(CenterX(scale),CenterY(scale));
    g.ScaleTransform(scale,scale);
    DrawHud(g);
   }
@@ -306,7 +306,7 @@ partial class Hud:Form {
   canvas.ResetTransform();
   canvas.Clear(Color.Transparent);
   canvas.ScaleTransform(1.5f,1.5f);
-  canvas.TranslateTransform(171-75*scale,19+75*scale);
+  canvas.TranslateTransform(CenterX(scale),CenterY(scale));
   float backdrop=orbital==null?1-fade:(float)Stage(Deployment(motion.Elapsed.TotalSeconds),.24,.79);
   float sizeNow=scale*(orbital==null?1-.94f*fade:.55f+.45f*backdrop);canvas.ScaleTransform(sizeNow,sizeNow);if(orbital==null)canvas.RotateTransform(55*fade);
   DrawHud(canvas);
@@ -468,6 +468,7 @@ SetProcessDPIAware();
   args=new string[0];
  }
  bool automatic=args.Length==1&&args[0]=="--auto";
+ if(args.Length==1 && args[0]=="--position-test"){using(var h=new Hud())h.CheckPosition();return;}
  if(args.Length==1 && args[0]=="--history-test"){
   string path=Path.GetTempFileName();
   try{

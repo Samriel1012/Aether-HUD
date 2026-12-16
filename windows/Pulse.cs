@@ -99,7 +99,7 @@ partial class Hud {
   }
   void Dynamic(Hud h,double dt,double t){
    var point=System.Windows.Forms.Cursor.Position;
-   double x=point.X-h.Left-(171-75*h.scale)*1.5,y=point.Y-h.Top-(19+75*h.scale)*1.5;
+   double x=point.X-h.Left-h.CenterX(h.scale)*1.5,y=point.Y-h.Top-h.CenterY(h.scale)*1.5;
    double gain=h.fx[1]?11/Math.Sqrt(220*220+x*x+y*y):0;
    double ease=1-Math.Exp(-dt*6);
    leanX.Angle+=(-y*gain-leanX.Angle)*ease;leanY.Angle+=(x*gain-leanY.Angle)*ease;
