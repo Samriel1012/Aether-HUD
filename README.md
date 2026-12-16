@@ -2,6 +2,8 @@
 
 A desktop overlay that turns local Codex activity into a moving glass globe. The core pulses while Codex works, and the globe shrinks when you switch away from the terminal. Hover to expand it again.
 
+**[Download Aether HUD v0.2.0-beta](https://github.com/Samriel1012/Aether-HUD/releases/tag/v0.2.0-beta)**
+
 <p align="center">
   <a href="media/aether-hud.mp4"><img src="media/aether-hud.gif" width="280" alt="Aether HUD in the Active state, with glowing blue glass strands rotating around a pulsing core"></a>
   <br>
