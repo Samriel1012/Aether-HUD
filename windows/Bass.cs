@@ -50,7 +50,7 @@ class Bass {
   }catch{}
   return 0;
  }
- static string PathFor(string key){return System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"sync-"+key+".txt");}
+ static string PathFor(string key){return System.IO.Path.Combine(Hud.DataDirectory(),"sync-"+key+".txt");}
  static int Load(string key){
   int n;
   try{if(int.TryParse(System.IO.File.ReadAllText(PathFor(key)),out n)&&n>=0&&n<=500)return n;}catch{}

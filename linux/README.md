@@ -1,5 +1,8 @@
 # Aether HUD for CachyOS - Plasma 6 / Wayland
 
+Use **Check for updates** in the tray to look for newer CachyOS installers on GitHub. After you confirm, Aether checks the published SHA-256 digest and runs the installer. The update log is in `~/.config/aether/update.log` by default. Initial installation and removal use the terminal commands below.
+
+
 Transfer Aether-CachyOS.pyz to your Linux desktop. In a regular Konsole session in the directory containing the file run
 
     python3 Aether-CachyOS.pyz
@@ -16,4 +19,4 @@ The tray settings for 3D on AC power and Allow 3D on battery are independent. Ba
 
     GDK_BACKEND=wayland python3 ~/.local/share/aether-hud/hud.py demo
 
-Linux scope: the Windows speech engine, F8 prompt injection, and Windows notification companion are not included. The compact HUD uses your terminal process's focus, not its selected tab. The tray menu offers nine terminal positions using the last focused Codex window reported by KWin. The overlay appears on one screen at a time. The 3D renderer and animations are a Linux adaptation. Logo outline from Lobe Icons, license included.
+Linux scope: the Windows notification companion is available on Windows. The compact HUD uses your terminal process's focus, not its selected tab. Use the horizontal and vertical sliders in the Position tab for fine control, or choose one of nine presets in the tray menu. Both follow the last focused Codex window reported by KWin. The overlay appears on one screen at a time. The 3D renderer and animations are a Linux adaptation. Logo outline from Lobe Icons, license included.

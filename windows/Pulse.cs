@@ -10,20 +10,16 @@ partial class Hud {
  bool[] fx={true,true,true,true,true};
  bool suspended;
  volatile int remaining=-1;
- readonly string fxPath=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"effects.txt");
- void SetupFx(){
+ readonly string fxPath=Path.Combine(DataDirectory(),"effects.txt");
+ void LoadFx(){
   try{string values=File.ReadAllText(fxPath);if(Regex.IsMatch(values,"^[01]{5}$"))for(int i=0;i<5;i++)fx[i]=values[i]=='1';}catch(IOException){}catch(UnauthorizedAccessException){}
-  var menu=new MenuItem("Effects and visibility");
-  string[] names={"Energy pulses (3D)","Cursor tilt (3D)","Remaining context","Error sparks","Hide in fullscreen"};
-  for(int j=0;j<names.Length;j++){
-   int k=j;var item=new MenuItem(names[k]){Checked=fx[k]};
-   item.Click+=delegate{
-    item.Checked=fx[k]=!fx[k];heldBase=false;
-    try{File.WriteAllText(fxPath,string.Concat(Array.ConvertAll(fx,v=>v?"1":"0")));}catch(IOException){}catch(UnauthorizedAccessException){}
-   };
-   menu.MenuItems.Add(item);
-  }
-  icon.ContextMenu.MenuItems.Add(menu);
+ }
+ void SetEffect(int index,bool enabled){
+  fx[index]=enabled;
+  heldBase=false;
+  try{File.WriteAllText(fxPath,string.Concat(Array.ConvertAll(fx,v=>v?"1":"0")));}
+  catch(IOException){MessageBox.Show("Could not save visual effects.");}
+  catch(UnauthorizedAccessException){MessageBox.Show("Could not save visual effects.");}
  }
  static int ContextLeft(string l){
   var m=Regex.Match(l,"\"last_token_usage\"\\s*:\\s*\\{[^}]*\"total_tokens\"\\s*:\\s*(\\d+)");
@@ -43,15 +39,17 @@ partial class Hud {
   if(!fx[4]||h==IntPtr.Zero||h==GetShellWindow()||h==Handle)return false;
   RectangleNative r;Point p=Point.Empty;
   if(!GetClientRect(h,out r)||!ClientToScreen(h,ref p))return false;
-  if(!Covers(new Rectangle(p.X,p.Y,r.right,r.bottom),Screen.FromPoint(new Point(Left+Width/2,Top+Height/2)).Bounds))return false;
+  var home=restingPosition??Location;
+  var screen=Screen.FromPoint(new Point(home.X+Width/2,home.Y+Height/2));
+  if(!Covers(new Rectangle(p.X,p.Y,r.right,r.bottom),screen.Bounds))return false;
   var name=new System.Text.StringBuilder(128);GetClassName(h,name,128);
   return !Regex.IsMatch(name.ToString(),"^(Progman|WorkerW|Shell_TrayWnd|Shell_SecondaryTrayWnd)$");
  }
  void SuspendForScreen(bool hide){
   if(hide==suspended)return;
-  suspended=hide;heldBase=false;SyncAudio();
+  suspended=hide;heldBase=false;SyncAudio();SyncPeekTab();
   if(hide){Drop3D();Hide();}
-  else{nextPower=0;Show();}
+  else if(!awayHidden){nextPower=0;Show();}
  }
  void ActivityLayer(Graphics g,float t,Color ice){
   int left=remaining;
@@ -97,19 +95,47 @@ partial class Hud {
     flows.Children.Add(new GeometryModel3D(bead,new EmissiveMaterial(j==0?M.Brushes.White:j==1?light:rim)){Transform=tr});
    }
   }
+  double parallaxX,parallaxY;
+  void UpdateParallax(Hud h,double dt){
+   var pointer=System.Windows.Forms.Cursor.Position;
+   double radius=82*h.PixelScale*h.scale;
+   double x=(pointer.X-h.Left-h.CenterX(h.scale)*h.PixelScale)/radius;
+   double y=(pointer.Y-h.Top-h.CenterY(h.scale)*h.PixelScale)/radius;
+   double distance=Math.Sqrt(x*x+y*y);
+   double gain=h.fx[1]?(1-Stage(distance,1.25,2.6))/Math.Sqrt(.35+x*x+y*y):0;
+   if(gain==0&&parallaxX==0&&parallaxY==0)return;
+   double ease=1-Math.Exp(-dt*10);
+   parallaxX+=(x*gain-parallaxX)*ease;
+   parallaxY+=(y*gain-parallaxY)*ease;
+   if(gain==0&&Math.Abs(parallaxX)+Math.Abs(parallaxY)<.0001)parallaxX=parallaxY=0;
+   leanX.Angle=-32*parallaxY;
+   leanY.Angle=32*parallaxX;
+   ringLeanX.Angle=14*parallaxY;
+   ringLeanY.Angle=-14*parallaxX;
+   coreCenter.X=160-5*h.scale*parallaxX;
+   coreCenter.Y=160-5*h.scale*parallaxY;
+   // At this camera distance, one world unit spans about 1.5 screen pixels.
+   coreOffset.OffsetX=(coreCenter.X-160)/1.5;
+   coreOffset.OffsetY=(160-coreCenter.Y)/1.5;
+   completionHole.Center=new System.Windows.Point(coreCenter.X,coreCenter.Y);
+  }
   void Dynamic(Hud h,double dt,double t){
-   var point=System.Windows.Forms.Cursor.Position;
-   double x=point.X-h.Left-h.CenterX(h.scale)*h.PixelScale,y=point.Y-h.Top-h.CenterY(h.scale)*h.PixelScale;
-   double gain=h.fx[1]?11/Math.Sqrt(220*220+x*x+y*y):0;
-   double ease=1-Math.Exp(-dt*6);
-   leanX.Angle+=(-y*gain-leanX.Angle)*ease;leanY.Angle+=(x*gain-leanY.Angle)*ease;
    if(h.fx[3]&&h.status=="ERROR")roll.Angle+=3*Math.Sin(17*t)+1.6*Math.Sin(27*t);
-   if(!h.fx[0]){if(knot.Children.Contains(flows))knot.Children.Remove(flows);return;}
+   bool transfer=commandAge<.7&&h.status!="DONE"&&h.status!="INPUT"&&h.status!="ERROR";
+   if(!h.fx[0]||h.status=="IDLE"||(h.status=="RUNNING"&&!transfer)){
+    if(knot.Children.Contains(flows))knot.Children.Remove(flows);
+    return;
+   }
    if(!knot.Children.Contains(flows))knot.Children.Insert(4,flows);
    energy+=dt*(.54+velocity*.032+h.pulse);
    for(int j=0;j<18;j++){
     int i=j/3;
-    var p=Curve(i*2.17+(i%2==0?1:-1)*(energy*(1+i*.07)-.049*(j%3)));
+    double travel=transfer?Stage(commandAge,.03+(j%3)*.033,.54):energy;
+    var p=Curve(i*2.17+(i%2==0?1:-1)*(travel*(1+i*.07)-.049*(j%3)));
+    if(transfer){
+     double inward=1-Stage(commandAge,.34,.66);
+     p=new Point3D(p.X*inward,p.Y*inward,p.Z*inward);
+    }
     packets[j].OffsetX=p.X;packets[j].OffsetY=p.Y;packets[j].OffsetZ=p.Z;
    }
   }

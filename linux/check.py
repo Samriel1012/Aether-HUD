@@ -46,4 +46,23 @@ for percent in (50,75,100,125,150):
         x,y=terminal_position((-1800,80,1000,700),screen,anchor,size)
         assert 120<=x<=1120-size[0] and 80<=y<=780-size[1]
 assert hud_size(150,screen,(0,0,320,344))==(320,344)
+frame=(-1800,80,1000,700)
+assert terminal_position(frame,screen,2,position=(25,75))==(295,352)
+for anchor in range(9):
+    position=(anchor%3*50,anchor//3*50)
+    assert terminal_position(frame,screen,anchor)==terminal_position(frame,screen,anchor,position=position)
 print('Size and anchor checks PASS')
+
+from activity import Activity, LIMIT
+with tempfile.TemporaryDirectory() as folder:
+    path=Path(folder)/"recent-activity.tsv"
+    history=Activity(path)
+    for state in ("IDLE","CODING","CODING","DONE"):
+        history.record(state)
+    assert [row[1] for row in history.entries]==["CODING","DONE"]
+    for index in range(55):
+        history.record("ACTIVE" if index%2==0 else "RUNNING")
+    assert len(Activity(path).entries)==LIMIT
+    history.clear()
+    assert Activity(path).entries==[]
+print("Activity history persistence, cap and reset PASS")

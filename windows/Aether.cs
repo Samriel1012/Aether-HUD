@@ -7,8 +7,21 @@ using System.Text.RegularExpressions;
 using System.Linq;
 using System.Runtime.InteropServices;
 partial class Hud:Form {
+ static string CodexConnectionStatus(){
+  bool running;
+  using(var process=FindClient())running=process!=null;
+  bool logs=false;
+  try{
+   string directory=SessionRoot();
+   logs=Directory.Exists(directory)&&Directory.EnumerateFiles(directory,"rollout*.jsonl",SearchOption.AllDirectories).Any();
+  }catch(IOException){}catch(UnauthorizedAccessException){}
+  return "Codex process in this Windows session: "+(running?"detected":"not detected")+"\n"+
+         "Codex session logs for this account: "+(logs?"found":"not found")+"\n\n"+
+         "Run Aether and Codex from the same Windows account. Start a prompt in Codex to generate a session log.";
+ }
  static string SessionRoot(){
   string home=Environment.GetEnvironmentVariable("CODEX_HOME");
+  if(string.IsNullOrWhiteSpace(home))home=Environment.GetEnvironmentVariable("CODEX_HOME",EnvironmentVariableTarget.User);
   if(string.IsNullOrWhiteSpace(home))
    home=Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE") ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".codex");
   return Path.Combine(home,"sessions");
@@ -20,6 +33,7 @@ partial class Hud:Form {
 
  protected override CreateParams CreateParams {get{var p=base.CreateParams;p.ExStyle|=0x80000|0x20|0x8000000|0x80;return p;}}
  protected override bool ShowWithoutActivation{get{return true;}}
+ volatile int commandSequence;
  string pending="IDLE"; bool reading; void Set(string s){pending=s;changed=DateTime.UtcNow;}
  static readonly Regex timestamp=new Regex("\"timestamp\"\\s*:\\s*\"([^\"]+)\"");
  static DateTime Stamp(string line){
@@ -90,6 +104,7 @@ partial class Hud:Form {
     if(next==null)continue;
     DateTime at=Stamp(l);
     if(at<launched&&(next=="DONE"||next=="ERROR"||at<DateTime.UtcNow.AddMinutes(-3)))next="IDLE";
+    if(next=="RUNNING"&&at>=launched)commandSequence++;
     Set(next);if(at!=DateTime.MinValue)changed=at;
    }
    offset=start+finish+1;
@@ -98,33 +113,19 @@ partial class Hud:Form {
 
  Bass bass=new Bass();
  float pulse;
- MenuItem music=new MenuItem("React to bass when idle"){Checked=true};
- void SyncAudio(){bass.idle=!suspended && music.Checked && status=="IDLE";}
+ bool reactToBass=true;
+ void SyncAudio(){bass.idle=!DemoPlaying && !suspended && reactToBass && (status=="IDLE"||(seenClient&&!focused));}
  Hud(){
  FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;TopMost=true;DoubleBuffered=true;
  LoadHudSize();ClientSize=HudSize;StartPosition=FormStartPosition.Manual;
  Location=new Point(Screen.PrimaryScreen.WorkingArea.Right-Width-6,55);
- icon.Icon=SystemIcons.Information;icon.ContextMenu=new ContextMenu();
- LoadPrefs();SetupFx();SetupVoice();SetupPosition();
+ using(var resource=typeof(Hud).Assembly.GetManifestResourceStream("AetherAppIcon"))
+  Icon=resource==null?SystemIcons.Information:new Icon(resource);
+ icon.Icon=Icon;icon.ContextMenu=new ContextMenu();
+ LoadPrefs();LoadExperience();LoadFx();LoadPosition();LoadPeekPosition();LoadStateColors();LoadIdleSpeed();LoadActivity();
  icon.ContextMenu.MenuItems.Add("Settings...",delegate{OpenSettings();}).DefaultItem=true;
+ icon.ContextMenu.MenuItems.Add("Recent activity...",delegate{OpenActivity();});
  icon.DoubleClick+=delegate{OpenSettings();};
- icon.ContextMenu.MenuItems.Add("-");
- music.Click+=delegate{music.Checked=!music.Checked;SyncAudio();SavePrefs();};
- icon.ContextMenu.MenuItems.Add(music);
- var timing=new MenuItem("Bass sync");
- icon.ContextMenu.MenuItems.Add(timing);
- icon.ContextMenu.Popup+=delegate{
-  string key=bass.output;
-  timing.Enabled=key!=null;
-  timing.Text=key==null?"Bass sync (available when idle)":"Bass sync ("+bass.delay+" ms)";
-  while(timing.MenuItems.Count>0)timing.MenuItems[0].Dispose();
-  if(key==null)return;
-  foreach(int n in new int[]{-1,0,20,40,60,80,100,120,140,160,180,200,220,240,260,280,300,350,400,500}){
-   int ms=n;
-   var item=new MenuItem(ms<0?"Auto ("+Bass.Auto(key)+" ms)":ms+" ms",delegate{bass.Choose(key,ms);});
-   item.Checked=ms==bass.delay;timing.MenuItems.Add(item);
-  }
- };
  Shown+=delegate{if(profiling)return;bass.Begin();LoadAudio();Cue("Startup");};
  icon.ContextMenu.MenuItems.Add("-");
  restartItem=icon.ContextMenu.MenuItems.Add("Restart HUD",delegate{restartRequested=true;Close();});
@@ -133,25 +134,94 @@ partial class Hud:Form {
  var poll=new Timer{Interval=400};poll.Tick+=async delegate{if(reading)return;reading=true;await System.Threading.Tasks.Task.Run(delegate{
  try{Read();}catch{Set("OFFLINE");}
  var age=(DateTime.UtcNow-changed).TotalSeconds;
- if(age>(pending=="DONE"||pending=="ERROR"?4:180))pending="IDLE";});reading=false;if(IsDisposed||Disposing||bass.closed)return;if(leaving||voiceState!="")return;if(pending=="DONE" && status!="DONE")completedAt=motion.Elapsed.TotalSeconds;ChangeCue(pending);status=pending;
- SyncAudio();string tip="Aether | Codex "+status+(bass.idle?" | Bass "+bass.state:"");if(icon.Text!=tip)icon.Text=tip;
+ if(age>(pending=="DONE"||pending=="ERROR"?4:180))pending="IDLE";});reading=false;if(IsDisposed||Disposing||bass.closed)return;if(leaving)return;liveStatus=pending;RecordActivity(liveStatus);if(!DemoPlaying)ShowStatus(liveStatus);
+ SyncAudio();string tip=(DemoPlaying?"Aether | Demo ":"Aether | Codex ")+status+(bass.idle?" | Bass "+bass.state:"");if(icon.Text!=tip)icon.Text=tip;
  };if(!profiling)poll.Start();
- var anim=new Timer{Interval=15};
- anim.Tick+=delegate{
-  
-  if(suspended){if(leaving){finishClose=true;Close();}else if(anim.Interval!=100)anim.Interval=100;return;} frameSeconds=Math.Max(.001,Math.Min(.1,motion.Elapsed.TotalSeconds-lastFrame));lastFrame=motion.Elapsed.TotalSeconds;
+ var anim=new FrameTimer(this);
+ double nextFrame=0,framePeriod=0,nextBackingFrame=0;
+ anim.Tick=delegate{
+  double now=motion.Elapsed.TotalSeconds;
+  frameSeconds=Math.Max(.001,Math.Min(.1,now-lastFrame));lastFrame=now;
+  if(!leaving){UpdateDemo();UpdateAwayVisibility(now);}
+  if(suspended||awayHidden){
+   nextFrame=nextBackingFrame=0;
+   if(leaving){finishClose=true;Close();}
+   else anim.Schedule(100);
+   return;
+  }
   if(leaving){
    float u=(float)((motion.Elapsed.TotalSeconds-exitStart)/ExitDuration);
    if(u>=1){finishClose=true;Close();return;}
    fade=Math.Max(0,u);fade=fade*fade*(3-2*fade);
-  }else{Stats();Zoom(PointToClient(Cursor.Position));}
-  bool moving=recording||leaving||motion.Elapsed.TotalSeconds-began<.62||(scale>.4f&&scale<1)||motion.Elapsed.TotalSeconds<1.9;
+  }else Stats();
+  bool moving=leaving||(awaySlide>0&&awaySlide<1)||motion.Elapsed.TotalSeconds-began<.62||Math.Abs(scale-zoomTarget)>.002||motion.Elapsed.TotalSeconds<1.9;
   bool musicActive=bass.idle && (bass.level>.02f||pulse>.02f||bass.high>.04f||bass.mid>.04f);
-  int interval=moving?15:scale==.4f?((status=="IDLE"&&!musicActive)?75:40):musicActive?16:30;
-  if(anim.Interval!=interval)anim.Interval=interval;
-  pulse=recording?pulse+(float)(1-Math.Exp(-frameSeconds*42))*(mic-pulse):bass.idle?Math.Max(bass.level,pulse*(float)Math.Exp(-frameSeconds*17)):0;
-  PowerMode();Render();if(orbital!=null)orbital.Draw(this);
- };if(!profiling)anim.Start();FormClosed+=delegate{Drop3D();anim.Dispose();poll.Dispose();if(panel!=null)panel.Close();};
+  PowerMode();
+  double period=Docked&&!moving?.1:AnimationPeriod(acPower,moving||scale>.60f||musicActive,status=="IDLE");
+
+  if(period!=framePeriod||nextFrame==0)nextFrame=now;
+  framePeriod=period;
+  nextFrame+=period;
+  if(nextFrame<=now)nextFrame=now+period;
+  pulse=bass.idle?Math.Max(bass.level,pulse*(float)Math.Exp(-frameSeconds*17)):0;
+  // WPF animates the 3D scene separately. The flat interface can update at 30 Hz.
+  if(orbital==null||moving||status!=palette||now+.00075>=nextBackingFrame){
+   Render();
+   const double backingPeriod=1.0/30;
+   if(moving||nextBackingFrame==0)nextBackingFrame=now;
+   nextBackingFrame+=backingPeriod;
+   if(nextBackingFrame<=now)nextBackingFrame=now+backingPeriod;
+  }
+  if(orbital!=null){
+   orbital.Draw(this);
+   if(!orbital.IsVisible)orbital.Show();
+  }
+  double interval=Math.Max(1,(nextFrame-motion.Elapsed.TotalSeconds)*1000);
+  anim.Schedule(interval);
+ };if(!profiling)Shown+=delegate{anim.Schedule(15);};FormClosed+=delegate{if(peekTab!=null)peekTab.Dispose();Drop3D();anim.Dispose();poll.Dispose();if(panel!=null)panel.Close();if(activityPanel!=null)activityPanel.Close();};
+ }
+ // A one-shot Windows timer posts a frame to the UI thread. The next frame is
+ // scheduled only after this one completes, so slow rendering cannot queue work.
+ sealed class FrameTimer:IDisposable{
+  readonly Hud owner;
+  readonly System.Threading.Timer timer;
+  readonly System.Threading.AutoResetEvent signal;
+  readonly System.Threading.RegisteredWaitHandle waiter;
+  [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]
+  static extern IntPtr CreateWaitableTimerEx(IntPtr attributes,string name,uint flags,uint access);
+  [DllImport("kernel32.dll")]
+  static extern bool SetWaitableTimer(IntPtr handle,ref long due,int period,IntPtr callback,IntPtr context,bool resume);
+  bool disposed;
+  public Action Tick;
+  public FrameTimer(Hud owner){
+   this.owner=owner;
+   timer=new System.Threading.Timer(Post,null,System.Threading.Timeout.Infinite,System.Threading.Timeout.Infinite);
+   var handle=CreateWaitableTimerEx(IntPtr.Zero,null,2,0x100002);
+   if(handle!=IntPtr.Zero){
+    signal=new System.Threading.AutoResetEvent(false);
+    signal.SafeWaitHandle=new Microsoft.Win32.SafeHandles.SafeWaitHandle(handle,true);
+    waiter=System.Threading.ThreadPool.RegisterWaitForSingleObject(signal,delegate(object state,bool timedOut){Post(state);},null,System.Threading.Timeout.Infinite,false);
+   }
+  }
+  void Post(object state){
+   try{
+    owner.BeginInvoke(new Action(delegate{if(!disposed)Tick();}));
+   }catch(InvalidOperationException){}
+  }
+  public void Schedule(double delay){
+   if(disposed)return;
+   long due=-(long)(delay*10000);
+   if(signal==null||!SetWaitableTimer(signal.SafeWaitHandle.DangerousGetHandle(),ref due,0,IntPtr.Zero,IntPtr.Zero,false))
+    timer.Change((int)Math.Ceiling(delay),System.Threading.Timeout.Infinite);
+  }
+  public void Dispose(){
+   disposed=true;timer.Dispose();
+   if(waiter!=null)waiter.Unregister(null);
+   if(signal!=null)signal.Dispose();
+  }
+ }
+ static double AnimationPeriod(bool ac,bool animated,bool idle){
+  return animated?1.0/(ac?60:30):idle?.075:.040;
  }
  double frameSeconds=.016,lastFrame;float scale=1;
  bool peek;
@@ -165,7 +235,7 @@ partial class Hud:Form {
  bool seenClient;
  int absent;
  void CheckPresence(bool present){
-  if(present){seenClient=true;absent=0;}
+  if(present||DemoPlaying){if(present)seenClient=true;absent=0;}
   else if(seenClient && ++absent>=3)Close();
  }
  void StartMonitor(){
@@ -213,10 +283,30 @@ partial class Hud:Form {
    Console.WriteLine("Zoom timing and reversal PASS");
   }finally{frameSeconds=saved;scale=zoomTarget=1;zoomVelocity=0;}
  }
+ bool sleeping;
+ double quietSince=double.NaN;
  void Zoom(Point mouse){
+  UpdateHover(mouse);
+  UpdateZoom(motion.Elapsed.TotalSeconds,false);
+ }
+ bool CompactMode{get{return shrink&&!focused&&!settingsPreview&&!DemoPlaying&&!awayPeek;}}
+ void UpdateHover(Point mouse){
   mouse=new Point((int)(mouse.X/PixelScale),(int)(mouse.Y/PixelScale)); float dx=mouse.X-CenterX(.4f),dy=mouse.Y-CenterY(.4f);
-  bool compact=shrink && !focused && !sizePreview;peek= hover && compact && (dx*dx+dy*dy<37*37 || (peek && new Rectangle(10,9,174,193).Contains(mouse)));
-  over=peek || ((!compact) && new Rectangle(24,20,144,180).Contains(mouse));float target=(intro && motion.Elapsed.TotalSeconds<1.85)||!compact||peek?1f:.4f;
+  bool compact=CompactMode;
+  bool onCompact=dx*dx+dy*dy<37*37;
+  bool onExpanded=peek&&new Rectangle(10,9,174,193).Contains(mouse);
+  peek=hover&&compact&&(onCompact||onExpanded);
+  over=peek || ((!compact) && new Rectangle(24,20,144,180).Contains(mouse));
+ }
+ void UpdateZoom(double now,bool dock){
+  bool quiet=idleSleep&&status=="IDLE"&&!over&&!settingsPreview&&!DemoPlaying&&!awayPeek&&
+   !(bass.idle&&(bass.level>.02f||bass.mid>.04f||bass.high>.04f));
+  if(!quiet)quietSince=double.NaN;
+  else if(double.IsNaN(quietSince))quietSince=now;
+  sleeping=quiet&&now-quietSince>=14;
+  float target=CompactMode?.4f:sleeping?.58f:1f;
+  if((intro&&now<1.85)||peek||settingsPreview||DemoPlaying)target=1;
+  if(dock)target=Math.Min(.4f,dockSlot.Width/(200*PixelScale));
   EaseZoom(target);
 
  }
@@ -243,7 +333,7 @@ partial class Hud:Form {
  }
  protected override void Dispose(bool disposing){
   if(disposing && surface!=null){
-   foreach(var cache in colors.Values)cache.Dispose();colors.Clear();if(back!=null)back.Dispose();if(tile!=null)tile.Dispose();ReleaseSurface();
+   foreach(var cache in colors.Values)cache.Dispose();colors.Clear();if(back!=null)back.Dispose();if(flatBack!=null)flatBack.Dispose();if(tile!=null)tile.Dispose();ReleaseSurface();
 
   }
   base.Dispose(disposing);
@@ -275,6 +365,19 @@ partial class Hud:Form {
   }
   base.OnFormClosing(e);
  }
+ // Keep the ends readable while a brighter band travels through the title.
+ Brush StatusTitleBrush(RectangleF bounds,Color tint){
+  float travel=(float)((motion.Elapsed.TotalSeconds%2.8)/2.8);
+  float peak=.09f+.82f*travel;
+  var edge=Blend(tint,Color.White,.69);
+  var mid=Blend(tint,Color.White,.88);
+  var brush=new LinearGradientBrush(bounds,edge,edge,LinearGradientMode.Horizontal);
+  brush.InterpolationColors=new ColorBlend{
+   Colors=new[]{edge,mid,Color.White,mid,edge},
+   Positions=new[]{0f,peak*.72f,peak,peak+(1-peak)*.28f,1f}
+  };
+  return brush;
+ }
  void Completed(Graphics g){
   using(var bg=new SolidBrush(Color.FromArgb(248,5,32,28)))
   using(var border=new Pen(tone,.8f))
@@ -284,18 +387,20 @@ partial class Hud:Form {
    g.FillPolygon(bg,box);g.DrawPolygon(border,box);
    border.Width=1.8f;
    g.DrawLines(border,new Point[]{new Point(-57,86),new Point(-53,90),new Point(-46,82)});
-   g.DrawString("Job completed",font,Brushes.White,new RectangleF(-44,73,108,25),fmt);
+   var textBounds=new RectangleF(-44,73,108,25);
+   using(var title=StatusTitleBrush(textBounds,tone))g.DrawString("Job completed",font,title,textBounds,fmt);
   }
  }
  int heldRemaining=-2;bool heldBase;
  string heldStatus;
  void Render(){
   // The WPF globe and glass lens animate separately from this backing surface.
-  bool hold=orbital!=null && scale==.4f && !leaving && !over && status==palette &&
+  bool hold=orbital!=null && (scale==.4f||Docked) && !leaving && !over && status==palette &&
    status!="DONE" && status!="CODING" && motion.Elapsed.TotalSeconds-began>.7 &&
    motion.Elapsed.TotalSeconds>2 && pulse<.002f && bass.mid<.002f && bass.high<.002f &&
    motion.Elapsed.TotalSeconds-lastWave>.6;
-  if(hold && heldBase && heldStatus==status && heldRemaining==remaining && status!="ERROR")return;heldRemaining=remaining;
+  if(hold && heldBase && heldStatus==status && heldRemaining==remaining && status!="ERROR")return;
+  heldRemaining=remaining;
   heldBase=hold;heldStatus=status;
   if(surface!=null && surface.Size!=HudSize)ReleaseSurface();
   if(surface==null){
@@ -318,7 +423,7 @@ partial class Hud:Form {
   float sizeNow=scale*(orbital==null?1-.94f*fade:.55f+.45f*backdrop);canvas.ScaleTransform(sizeNow,sizeNow);if(orbital==null)canvas.RotateTransform(55*fade);
   DrawHud(canvas);
   canvas.Flush();
-  Point pos=Location,zero=Point.Empty;Size size=surface.Size;int blend=0x01000000|((int)(255*backdrop)<<16);
+  Point pos=Location,zero=Point.Empty;Size size=surface.Size;int blend=0x01000000|((int)(255*backdrop*AwayOpacity)<<16);
   if(!UpdateLayeredWindow(Handle,IntPtr.Zero,ref pos,ref size,dc,ref zero,0,ref blend,2))System.Diagnostics.Debug.WriteLine("Frame skipped");
  }
  static void Arc(Graphics g,Color c,float r,float w,float start,float sweep){
@@ -347,7 +452,7 @@ return path;}
  readonly System.Diagnostics.Stopwatch motion=System.Diagnostics.Stopwatch.StartNew();
  double lastWave=-1;
  float previousBeat;
- Bitmap back;void PaintBack(Graphics g,Color c,Color dark){ Aura(g,c,91,215);
+ Bitmap back,flatBack;void PaintBack(Graphics g,Color c,Color dark,int halo=215){ Aura(g,c,91,halo);
  using(var b=new SolidBrush(dark))g.FillEllipse(b,-69,-69,138,138);
  for(int j=9;j>0;j--)Arc(g,Color.FromArgb(12,c),61,j*3,0,360);
  Arc(g,c,68,1,0,360);
@@ -364,52 +469,111 @@ return path;}
   g.FillPath(metal,logo);
  }
  using(var line=new Pen(Color.FromArgb(205,white),.17f))g.DrawPath(line,logo);
-} void Rings(Graphics g,Color c,Color ice,float a,float beat,float t){ for(int i=0;i<4;i++){
-  float v=i*90+a+(intro && t<1.5f ? (1.5f-t)*(1.5f-t)*90:0);
-  Arc(g,c,61,3,v,66);Arc(g,ice,61,3,v+67,6);
-  Arc(g,ice,70,1.6f,v-10,20);
-  Arc(g,c,47,1.3f,-v,78);
+} void Rings(Graphics g,Color c,Color ice,float angle,float beat,float time){
+  Color rail=Color.FromArgb(75,c);
+  Arc(g,rail,71,.7f,0,360);
+  Arc(g,rail,61,5,0,360);
+  Arc(g,Color.FromArgb(52,c),45,.75f,0,360);
+  for(int i=0;i<4;i++){
+   float position=i*90+angle;
+   if(intro&&time<1.5f)position+=(1.5f-time)*(1.5f-time)*78;
+   Arc(g,c,61,4,position,49);
+   Arc(g,ice,61,1.9f,position+52,8);
+   Arc(g,Color.FromArgb(145,ice),69,1,position-6,29);
+   Arc(g,Color.FromArgb(160,c),46,2,-position,32);
+  }
+  if(scale>.55f){
+   var ticks=g.Save();
+   g.RotateTransform(-angle*.32f);
+   using(var p=new Pen(Color.FromArgb(124,ice),.8f)){
+    g.DrawPath(p,flatTicks);
+   }
+   g.Restore(ticks);
+  }
+  if(beat>.04f)Arc(g,Color.FromArgb(145,ice),42,2,angle,45+beat*180);
  }
- using(var p=new Pen(ice,.65f)){
-  var s=g.Save();g.RotateTransform(-a*.42f);
-  for(int i=0;i<120;i++){g.DrawLine(p,0,-57,0,i%5==0?-51:-54);g.RotateTransform(3);}
-  g.Restore(s);
+ static readonly GraphicsPath flatTicks=MakeFlatTicks();
+ static GraphicsPath MakeFlatTicks(){
+  var path=new GraphicsPath();
+  for(int i=0;i<48;i++){
+   double a=i*Math.PI/24;
+   float x=(float)Math.Cos(a),y=(float)Math.Sin(a),inner=i%4==0?50:52;
+   path.StartFigure();
+   path.AddLine(x*inner,y*inner,x*55,y*55);
+  }
+  return path;
  }
- Arc(g,Color.FromArgb(82,c),41,7,0,360);
- Arc(g,c,41,7,-90-a,68+beat*155);
- Arc(g,ice,44,.9f,-90-a,68+beat*155);
- Arc(g,c,41,3,93-a,56);
- Arc(g,ice,35,.65f,0,360);
-} void DrawHud(Graphics g){
+ static string FlatGlyph(string state){
+  switch(state){
+   case "CODING":return "</>";
+   case "RUNNING":return ">_";
+   case "INPUT":return "\u2161";
+   case "DONE":return "\u2713";
+   case "ERROR":return "!";
+   case "OFFLINE":return "\u00d7";
+
+   default:return null;
+  }
+ }
+ void DrawFlatLens(Graphics g,Color c,Color ice,double now){
+  using(var fill=new LinearGradientBrush(new RectangleF(-35,-35,70,70),
+    Blend(Color.FromArgb(255,23,29,39),c,.30),
+    Color.FromArgb(255,4,9,17),58f)){
+   g.FillEllipse(fill,-34,-34,68,68);
+  }
+  Arc(g,Color.FromArgb(140,c),34,1.1f,0,360);
+  Arc(g,Color.FromArgb(105,ice),31,.75f,205,75);
+  Arc(g,Color.FromArgb(90,c),31,1,25,53);
+  double elapsed=now-completedAt;
+  if(status=="DONE"&&elapsed<.82){
+   float progress=(float)Stage(elapsed,0,.82);
+   Arc(g,Color.FromArgb((int)(200*(1-progress)),ice),34+progress*46,1.5f,0,360);
+  }
+ }
+ void DrawFlatGlyph(Graphics g,string glyph,Color ice){
+  using(var font=new Font(glyph=="\u2713"?"Segoe UI Symbol":"Consolas",glyph=="\u2713"?31:24,FontStyle.Bold,GraphicsUnit.Pixel))
+  using(var brush=new SolidBrush(ice))
+  using(var format=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center}){
+   g.DrawString(glyph,font,brush,new RectangleF(-32,-29,64,58),format);
+  }
+ } void DrawHud(Graphics g){
  float t=(float)motion.Elapsed.TotalSeconds;
- float beat=recording||status=="IDLE"?pulse:0;
- double now=motion.Elapsed.TotalSeconds; double dt=Math.Min(.12,now-lastTime);speed+=((status=="IDLE"?13:status=="RUNNING"?145:65)-speed)*(1-Math.Exp(-dt*6));angle=(angle+dt*speed)%18000;phaseTime=(phaseTime+dt*spin)%48; lastTime=now; float a=(float)angle;
- Color c=recording?Color.MediumSpringGreen:status=="IDLE"?Color.FromArgb(90,92,96):status=="DONE"?Color.SpringGreen:status=="ERROR"||status=="OFFLINE"?Color.Tomato:status=="INPUT"?Color.Yellow:status=="RUNNING"?Color.Orange:status=="ACTIVE"?Color.DeepSkyBlue:Color.FromArgb(20,169,255);
- Color ice=status=="IDLE"?Color.FromArgb(188,190,194):Color.FromArgb(150+c.R*105/255,170+c.G/3,165+c.B/3);
+ float beat=status=="IDLE"?pulse:0;
+ double now=motion.Elapsed.TotalSeconds; double dt=Math.Min(.12,now-lastTime);speed+=((status=="IDLE"?13*IdleMotionScale*(sleeping?.52:1):status=="RUNNING"?145:65)-speed)*(1-Math.Exp(-dt*6));angle=(angle+dt*speed)%18000;phaseTime=(phaseTime+dt*spin*(status=="IDLE"?IdleMotionScale:1))%48; lastTime=now; float a=(float)angle;
+ Color c=StateColor(status);
+ Color ice=status=="IDLE"&&!stateColors.ContainsKey("IDLE")?Color.FromArgb(188,190,194):Color.FromArgb(150+c.R*105/255,170+c.G/3,165+c.B/3);
  Color dark=status=="IDLE"?Color.FromArgb(247,23,24,26):Color.FromArgb(240,2,13,30);
  if(g==canvas){
-  Ease(now,ref c,ref ice,ref dark);if(back==null){
-   if(back==null)back=new Bitmap(288,288,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-   using(var bg=Graphics.FromImage(back)){
+  Ease(now,ref c,ref ice,ref dark);
+  bool flat=orbital==null;
+  Bitmap artwork=flat?flatBack:back;
+  if(artwork==null){
+   artwork=new Bitmap(288,288,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+   if(flat)flatBack=artwork;
+   else back=artwork;
+   using(var bg=Graphics.FromImage(artwork)){
     bg.Clear(Color.Transparent);bg.SmoothingMode=SmoothingMode.AntiAlias;
     bg.TranslateTransform(144,144);bg.ScaleTransform(1.5f,1.5f);
-    PaintBack(bg,Color.Red,Color.FromArgb(244,0,255,0));
+    PaintBack(bg,Color.Red,Color.FromArgb(244,0,255,0),flat?108:215);
    }
-   
   }
-  TintLayer(g,back,-96,192,c,dark);
- }else PaintBack(g,c,dark);
- if(orbital==null)Rings(g,c,ice,a,beat,t);
- if(spectrum && bass.idle && status=="IDLE")MusicRing(g,ice); if(orbital==null && intro && t<1.85f)Launch(g,t,ice);float z=24+beat*4+1.1f*(float)Math.Sin(t*(status=="INPUT"?7:2));
+  TintLayer(g,artwork,-96,192,c,dark);
+ }else PaintBack(g,c,dark,orbital==null?108:215);
+ string flatGlyph=orbital==null?FlatGlyph(status):null;
+ if(orbital==null){
+  Rings(g,c,ice,a,beat,t);
+  DrawFlatLens(g,c,ice,now);
+ }
+ if(spectrum && bass.idle && status=="IDLE")MusicRing(g,ice); if(orbital==null && intro && t<1.85f)Launch(g,t,ice);float z=22+beat*3+1.1f*(float)Math.Sin(t*(status=="INPUT"?7:2));
  if(intro && t<1.2f)z*=Math.Max(.01f,Math.Min(1,(t-.72f)/.48f));double seconds=motion.Elapsed.TotalSeconds;
  float phase=(float)phaseTime*7.5f;
  float breathe=.5f+.5f*(float)Math.Sin(seconds*2);
- if(scale>.4f||beat>.02f)Aura(g,c,39,(int)(105+70*breathe+65*beat));
+ if(orbital!=null&&(scale>.4f||beat>.02f))Aura(g,c,39,(int)(105+70*breathe+65*beat));
  if(beat>.33f && beat-previousBeat>.08f && seconds-lastWave>.29)lastWave=seconds;
  previousBeat=beat;
  float wave=(float)((seconds-lastWave)/.55);
  if(wave<1 && status=="IDLE")Arc(g,Color.FromArgb((int)(220*(1-wave)),ice),26+wave*26,1.4f-wave,0,360);
- var state=g.Save();if(orbital==null){
+ var state=g.Save();if(orbital==null&&flatGlyph==null){
  g.RotateTransform(phase);
  g.ScaleTransform(z/12,z/12);g.TranslateTransform(-12,-12);
  if(g==canvas){
@@ -439,7 +603,9 @@ return path;}
   }
   g.Restore(state);
  }
- }else g.Restore(state);if(sparks && scale>.6f){
+ }else g.Restore(state);
+ if(flatGlyph!=null)DrawFlatGlyph(g,flatGlyph,ice);
+ if(sparks && scale>.6f && (orbital!=null||status!="IDLE")){
   for(int i=0;i<3;i++){
    state=g.Save();g.RotateTransform(i*120-(float)(seconds%12)*30);
    g.TranslateTransform(31,0);Aura(g,c,4,220);
@@ -447,9 +613,10 @@ return path;}
    g.Restore(state);
   }
  }
- if(status=="DONE"){float d=11+t*42%55;Arc(g,ice,d,1,0,360);}
- if(status=="CODING")for(int i=0;i<10;i++)Arc(g,ice,30,2,t*150+i*36,12);
- ActivityLayer(g,t,ice);if(status=="DONE" && fade<.1f){var badge=g.Save();if(scale<=.78f){g.TranslateTransform(-55,0);g.ScaleTransform(1.85f,1.85f);g.TranslateTransform(0,-32);}Completed(g);g.Restore(badge);}else if(fade>.0f)return;else if(details && over && scale>.9f)Dashboard(g,ice);else if(labels && scale>.78f){
+
+ if(orbital!=null&&status=="CODING")for(int i=0;i<10;i++)Arc(g,ice,30,2,t*150+i*36,12);
+ if(Docking&&scale<.37f)return;
+ ActivityLayer(g,t,ice);if(status=="DONE" && fade<.1f){var badge=g.Save();if(scale<=.78f){g.TranslateTransform(-55,0);g.ScaleTransform(1.85f,1.85f);g.TranslateTransform(0,-32);}Completed(g);g.Restore(badge);}else if(fade>.0f)return;else if(details && over && scale>.9f)Dashboard(g,ice);else if(labels && (scale>.78f||orbital!=null)){
  using(var p=new Pen(c,1)){
   g.DrawPolygon(p,new Point[]{new Point(-9,-80),new Point(9,-80),new Point(4,-73),new Point(-4,-73)});
   Point[] box={new Point(-52,84),new Point(-42,74),new Point(52,74),new Point(52,88),new Point(42,98),new Point(-52,98)};
@@ -459,7 +626,7 @@ return path;}
  }
  using(var font=new Font("Consolas",13,FontStyle.Bold,GraphicsUnit.Pixel))
  using(var fmt=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center})
- g.DrawString(status,font,Brushes.White,new RectangleF(-38,74,76,24),fmt);
+ using(var title=StatusTitleBrush(new RectangleF(-38,74,76,24),c))g.DrawString(status,font,title,new RectangleF(-38,74,76,24),fmt);
  }
  }
  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();  
@@ -475,6 +642,13 @@ SetProcessDPIAware();
   args=new string[0];
  }
  bool automatic=args.Length==1&&args[0]=="--auto";
+ if(args.Length==1 && args[0]=="--colors-test"){using(var h=new Hud())h.CheckStateColors();return;}
+ if(args.Length==1 && args[0]=="--experience-test"){using(var h=new Hud())h.CheckExperience();return;}
+ if(args.Length==1 && args[0]=="--connection-test"){
+  Console.WriteLine(CodexConnectionStatus());return;
+ }
+ if(args.Length==1 && args[0]=="--activity-test"){using(var h=new Hud())h.CheckActivity();return;}
+ if(args.Length==1 && args[0]=="--update-test"){CheckUpdateSelection();return;}
  if(args.Length==1 && args[0]=="--size-test"){using(var h=new Hud())h.CheckSizeSlider();return;}
  if(args.Length==1 && args[0]=="--position-test"){using(var h=new Hud())h.CheckPosition();return;}
  if(args.Length==1 && args[0]=="--history-test"){
@@ -518,7 +692,7 @@ SetProcessDPIAware();
    h.want3D=false;h.nextPower=0;h.PowerMode();Console.WriteLine(h.mode);
   }return;
  }
- if(args.Length==1&&args[0]=="--voice-test"){VoiceTest();return;} if(args.Length==1&&args[0]=="--tracking"){
+ if(args.Length==1&&args[0]=="--tracking"){
   using(var h=new Hud()){
    h.Read();Console.WriteLine("Live "+Path.GetFileName(h.file)+" "+h.pending+" "+h.remaining);
    string test=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString());h.root=test;
@@ -557,7 +731,8 @@ SetProcessDPIAware();
   return;
  }
  if(args.Length>0){using(var h=new Hud()){
-  h.CheckZoom();h.CheckEase();h.Show();h.Stats();h.Render();h.intro=false;Bench.Run(h.Render);h.over=true;h.nextSample=0;h.Stats();h.Render();h.surface.Save("dashboard.png");h.over=false;h.Render();h.surface.Save("live.png");h.OpenSettings();h.OpenSettings();if(h.panel.Controls.Count<12)throw new Exception("Settings");h.panel.Close();h.prefs=Path.GetTempFileName();try{File.WriteAllText(h.prefs,"111111");h.LoadPrefs();if(h.spin!=1)throw new Exception("legacy");h.shrink=false;h.spin=2;h.SavePrefs();h.spin=0;h.shrink=true;h.LoadPrefs();if(h.shrink||h.spin!=2)throw new Exception("Persistence");}finally{File.Delete(h.prefs);}h.spin=1;h.shrink=h.hover=true;
+  if(VisibilityDeadline(4,5,false)!=5||VisibilityDeadline(7,5,true)!=12)throw new Exception("Away visibility deadline");
+  h.CheckZoom();h.CheckEase();h.Show();h.Stats();h.Render();h.intro=false;Bench.Run(h.Render);h.over=true;h.nextSample=0;h.Stats();h.Render();h.surface.Save("dashboard.png");h.over=false;h.Render();h.surface.Save("live.png");h.OpenSettings();h.OpenSettings();if(h.panel.Controls.Find("StateColorsSettings",true).Length!=1)throw new Exception("Settings");h.panel.Close();h.prefs=Path.GetTempFileName();try{File.WriteAllText(h.prefs,"111111");h.LoadPrefs();if(h.spin!=1)throw new Exception("legacy");h.shrink=false;h.spin=2;h.SavePrefs();h.spin=0;h.shrink=true;h.LoadPrefs();if(h.shrink||h.spin!=2)throw new Exception("Persistence");}finally{File.Delete(h.prefs);}h.spin=1;h.shrink=h.hover=true;
   for(int j=0;j<50;j++)h.Zoom(Point.Empty);
   if(h.scale!=.4f)throw new Exception("compact");
   using(var b=h.Frame())b.Save("compact.png");

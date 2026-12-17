@@ -1,0 +1,132 @@
+﻿using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.IO.Compression;
+using System.Reflection;
+using System.Windows.Forms;
+
+internal static class Setup {
+ static readonly string[] Payload={
+  "AetherFlow.exe","version.txt","LICENSE","LobeIcons-LICENSE.txt","Sounds/Active.wav",
+  "Sounds/Completed.wav","Sounds/Error.wav","Sounds/Input.wav","Sounds/Shutdown.wav","Sounds/Startup.wav"
+ };
+ static void Unpack(ZipArchive zip,string folder){
+  if(zip.Entries.Count!=Payload.Length)throw new InvalidDataException("Unexpected setup payload.");
+  foreach(var name in Payload){
+   var entry=zip.GetEntry(name);
+   if(entry==null||entry.Length==0||entry.Length>16*1024*1024)throw new InvalidDataException("Invalid bundled file: "+name);
+   string path=Path.Combine(folder,name);
+   Directory.CreateDirectory(Path.GetDirectoryName(path));
+   using(var input=entry.Open())
+   using(var output=new FileStream(path,FileMode.CreateNew,FileAccess.Write))input.CopyTo(output);
+  }
+ }
+ static void Shortcut(string executable,Environment.SpecialFolder location,string name,string arguments){
+  string folder=Environment.GetFolderPath(location);
+  if(string.IsNullOrWhiteSpace(folder))throw new IOException("Windows could not locate the "+location+" folder for this account.");
+  Directory.CreateDirectory(folder);
+  string link=Path.Combine(folder,name+".lnk");
+  dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
+  dynamic shortcut=shell.CreateShortcut(link);
+  shortcut.TargetPath=executable;
+  shortcut.IconLocation=executable+",0";
+  shortcut.Arguments=arguments;
+  shortcut.WorkingDirectory=Path.GetDirectoryName(executable);
+  shortcut.Description="Aether HUD for Codex";
+  shortcut.Save();
+ }
+ static bool ConfirmSetup(string version,bool enabled,out bool watcher){
+  using(var window=new Form{
+   Text="Aether HUD Setup",ClientSize=new Size(435,198),StartPosition=FormStartPosition.CenterScreen,
+   FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,
+   BackColor=Color.FromArgb(16,22,32),ForeColor=Color.FromArgb(231,241,248),Font=new Font("Segoe UI",10)
+  })
+  using(var icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath))
+  using(var artwork=icon.ToBitmap()){
+   window.Icon=icon;
+   window.Controls.Add(new PictureBox{Image=artwork,Left=22,Top=22,Width=44,Height=44,SizeMode=PictureBoxSizeMode.Zoom});
+   var title=new Label{Text="Aether HUD "+version,Left=82,Top=17,Width=326,Height=30,
+    Font=new Font("Segoe UI Semibold",15)};
+   window.Controls.Add(title);
+   window.Controls.Add(new Label{Text="Install for this Windows account",Left=83,Top=52,Width=325,Height=26,
+    ForeColor=Color.FromArgb(166,188,206)});
+   var startup=new CheckBox{Text="Start the Codex watcher at sign-in",Checked=enabled,Left=22,Top=101,AutoSize=true};
+   var install=new Button{Text="Install",DialogResult=DialogResult.OK,Left=220,Top=148,Width=92,Height=32,
+    FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(24,83,107),UseVisualStyleBackColor=false};
+   var cancel=new Button{Text="Cancel",DialogResult=DialogResult.Cancel,Left=321,Top=148,Width=92,Height=32,
+    FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(33,45,61),UseVisualStyleBackColor=false};
+   window.Controls.AddRange(new Control[]{install,cancel,startup});
+   window.AcceptButton=install;window.CancelButton=cancel;
+   bool accepted=window.ShowDialog()==DialogResult.OK;
+   watcher=startup.Checked;
+   return accepted;
+  }
+ }
+ [STAThread]
+ static int Main(string[] args){
+  Application.EnableVisualStyles();
+  bool check=args.Length==1&&args[0]=="--check";
+  string temporary=null;
+  try{
+   using(var data=Assembly.GetExecutingAssembly().GetManifestResourceStream("AetherPayload"))
+   using(var zip=new ZipArchive(data,ZipArchiveMode.Read)){
+    string version;
+    using(var reader=new StreamReader(zip.GetEntry("version.txt").Open()))version=reader.ReadToEnd().Trim();
+    if(!System.Text.RegularExpressions.Regex.IsMatch(version,@"\A[0-9]+\.[0-9]+\.[0-9]+\z"))throw new InvalidDataException("Invalid setup version.");
+    if(check){
+     temporary=Path.Combine(Path.GetTempPath(),"aether-check-"+Guid.NewGuid().ToString("N"));
+     Unpack(zip,temporary);
+     Console.WriteLine("Windows setup payload verified for "+version);
+     return 0;
+    }
+    string startup=Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+    string startupLink=string.IsNullOrWhiteSpace(startup)?null:Path.Combine(startup,"Aether HUD Watcher.lnk");
+    bool previousWatcher=startupLink!=null&&File.Exists(startupLink);
+    bool watcherEnabled;
+    if(!ConfirmSetup(version,previousWatcher,out watcherEnabled))return 0;
+    string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Aether HUD");
+    string versions=Path.Combine(root,"versions");
+    string suffix=Guid.NewGuid().ToString("N");
+    temporary=Path.Combine(versions,".setup-"+suffix);
+    Unpack(zip,temporary);
+    string destination=Path.Combine(versions,version+"-"+suffix.Substring(0,8));
+    Directory.Move(temporary,destination);
+    temporary=null;
+    string executable=Path.Combine(destination,"AetherFlow.exe");
+    Shortcut(executable,Environment.SpecialFolder.Programs,"Aether HUD","--start");
+    string marker=Path.Combine(root,"current-version.txt");
+    string draft=marker+"."+suffix+".tmp";
+    try{
+     File.WriteAllText(draft,Path.GetFileName(destination));
+     if(File.Exists(marker))File.Replace(draft,marker,null);
+     else File.Move(draft,marker);
+    }finally{File.Delete(draft);}
+    if(watcherEnabled)Shortcut(executable,Environment.SpecialFolder.Startup,"Aether HUD Watcher","--watch");
+    else if(previousWatcher)File.Delete(startupLink);
+    var ownSession=Process.GetCurrentProcess().SessionId;
+    bool alreadyRunning=false;
+    foreach(var process in Process.GetProcessesByName("AetherFlow")){
+     using(process){
+      try{if(process.SessionId==ownSession&&!process.HasExited)alreadyRunning=true;}
+      catch(InvalidOperationException){}
+      catch(System.ComponentModel.Win32Exception){}
+     }
+    }
+    if(alreadyRunning)
+     MessageBox.Show("Aether HUD "+version+" is installed. Exit the old Aether HUD from the tray and open Aether HUD from the Start menu.",
+      "Aether HUD Setup");
+    else Process.Start(new ProcessStartInfo(executable,"--start"){
+     WorkingDirectory=destination,UseShellExecute=false
+    });
+   }
+   return 0;
+  }catch(Exception ex){
+   if(check)Console.Error.WriteLine(ex.Message);
+   else MessageBox.Show(ex.Message,"Aether HUD Setup",MessageBoxButtons.OK,MessageBoxIcon.Error);
+   return 1;
+  }finally{
+   if(temporary!=null&&Directory.Exists(temporary))Directory.Delete(temporary,true);
+  }
+ }
+}

@@ -7,16 +7,16 @@ def hud_size(percent,screen,frame=None):
     value=max(50,min(percent,int(w*100/320),int(h*100/344)))
     return round(320*value/100),round(344*value/100)
 
-def terminal_position(frame, screen, anchor, size=(320,344)):
+def terminal_position(frame, screen, anchor, size=(320,344), position=None):
     sw,sh=size
     # Coordinates are logical pixels relative to the layer surface output.
     x,y,w,h=frame
     ox,oy,width,height=screen
-    col,row=anchor%3,anchor//3
+    horizontal,vertical=position if position is not None else ((anchor%3)*50,(anchor//3)*50)
     top=min(44,max(0,h-sh-8))
     left=min(10,max(0,(w-sw)//2))
-    px=x-ox+left+max(0,w-sw-2*left)*col/2
-    py=y-oy+top+max(0,h-sh-top-8)*row/2
+    px=x-ox+left+max(0,w-sw-2*left)*horizontal/100
+    py=y-oy+top+max(0,h-sh-top-8)*vertical/100
     return round(max(0,min(width-sw,px))),round(max(0,min(height-sh,py)))
 
 def clients(proc=Path('/proc')):
@@ -48,7 +48,7 @@ def on_ac(root=Path('/sys/class/power_supply')):
 class Reader:
     def __init__(self):
         self.root=Path(os.getenv('CODEX_HOME',Path.home()/'.codex'))/'sessions'
-        self.file=None; self.offset=0;self.start=time.time();self.left=-1;self.state='IDLE';self.changed=self.start;self.scan=0
+        self.file=None; self.offset=0;self.start=time.time();self.left=-1;self.state='IDLE';self.changed=self.start;self.scan=0;self.command=0
     def event(self,e):
         p=e.get('payload') or {}
         if not isinstance(p,dict):return
@@ -66,6 +66,7 @@ class Reader:
         try:when=datetime.datetime.fromisoformat(e['timestamp'].replace('Z','+00:00')).timestamp()
         except (KeyError,ValueError,AttributeError):return
         if when<self.start and name in ('DONE','ERROR'):name='IDLE'
+        if name=="RUNNING" and when>=self.start:self.command=when
         self.state=name;self.changed=when
     def read(self):
         now=time.time()

@@ -5,7 +5,7 @@ partial class Hud {
  bool sounds;
  int volume=35;
  double lastSound=-10;
- string soundFile=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"sound-volume.txt");
+ string soundFile=Path.Combine(DataDirectory(),"sound-volume.txt");
  void LoadAudio(){
   try{int n;if(int.TryParse(File.ReadAllText(soundFile),out n)&&n>=-100&&n<=100){sounds=n>0;volume=Math.Max(1,Math.Abs(n));}}catch(IOException){}catch(UnauthorizedAccessException){}
  }

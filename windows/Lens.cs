@@ -1,10 +1,9 @@
-﻿using System.Windows.Media.Media3D;
+using System.Windows.Media.Media3D;
 using System;
 using W=System.Windows;
 using M=System.Windows.Media;
 partial class Hud{
  partial class Orbital{
-  readonly M.DrawingVisual coreDrawing=new M.DrawingVisual();
   sealed class LensHost:W.FrameworkElement{
    readonly M.DrawingVisual visual;
    public LensHost(M.DrawingVisual v){visual=v;AddVisualChild(v);}
@@ -14,16 +13,11 @@ partial class Hud{
   readonly M.SolidColorBrush edge=new M.SolidColorBrush();
   readonly M.SolidColorBrush hot=new M.SolidColorBrush();
   readonly M.RadialGradientBrush lens=new M.RadialGradientBrush();
-  readonly M.RadialGradientBrush shine=new M.RadialGradientBrush();
   readonly M.RotateTransform wheel=new M.RotateTransform();
   readonly M.ScaleTransform lensScale=new M.ScaleTransform();
-  readonly M.ScaleTransform breath=new M.ScaleTransform();
-  readonly M.DrawingGroup symbol=new M.DrawingGroup();
   int lastTone,lastGlint;
   bool tinted;
-  string lastGlyph;
   double cycle;
-  static M.Color Alpha(M.Color color,byte a){color.A=a;return color;}
   readonly M.TranslateTransform reflection=new M.TranslateTransform();
   readonly M.RotateTransform rimTurn=new M.RotateTransform();
   static M.SolidColorBrush White(byte a){return new M.SolidColorBrush(M.Color.FromArgb(a,255,255,255));}
@@ -37,7 +31,15 @@ partial class Hud{
   }
   readonly Model3DGroup assembly=new Model3DGroup();
   readonly ScaleTransform3D size3D=new ScaleTransform3D();
+  readonly TranslateTransform3D coreOffset=new TranslateTransform3D();
+  readonly M.TranslateTransform coreCenter=new M.TranslateTransform(160,160);
   readonly M.DrawingGroup surface=new M.DrawingGroup();
+  readonly Model3DGroup neuralCore=new Model3DGroup();
+  readonly M.DrawingVisual completionLens=new M.DrawingVisual();
+  readonly M.DrawingGroup completionSurface=new M.DrawingGroup{Opacity=0};
+  readonly M.EllipseGeometry completionHole=new M.EllipseGeometry(new W.Point(160,160),0,0);
+  M.CombinedGeometry completionClip;
+  double completionProgress,completionOpen;
   void MakeLens(){
    // Project the lens artwork onto a hemisphere facing the camera.
    var mesh=new MeshGeometry3D();
@@ -55,7 +57,10 @@ partial class Hud{
    }
    mesh.Freeze();
    var map=new M.DrawingBrush(surface);
-   var material=new MaterialGroup();material.Children.Add(new DiffuseMaterial(M.Brushes.Black));material.Children.Add(new EmissiveMaterial(map)); assembly.Children.Add(new GeometryModel3D(mesh,material){Transform=size3D});
+   var material=new MaterialGroup();material.Children.Add(new DiffuseMaterial(M.Brushes.Black));material.Children.Add(new EmissiveMaterial(map)); var corePose=new Transform3DGroup();
+   corePose.Children.Add(size3D);corePose.Children.Add(coreOffset);
+   assembly.Children.Add(new GeometryModel3D(mesh,material){Transform=corePose});
+   MakeNeuralCore();
    assembly.Children.Add(knot);
    lens.GradientOrigin=new W.Point(.4,.31);
    lens.GradientStops.Add(new M.GradientStop(M.Colors.Black,0));
@@ -63,16 +68,11 @@ partial class Hud{
    lens.GradientStops.Add(new M.GradientStop(M.Colors.Black,.81));
    lens.GradientStops.Add(new M.GradientStop(M.Colors.Black,.95));
    lens.GradientStops.Add(new M.GradientStop(M.Color.FromRgb(9,16,24),1));
-   shine.GradientStops.Add(new M.GradientStop(M.Colors.White,0));
-   shine.GradientStops.Add(new M.GradientStop(M.Colors.Cyan,.32));
-   shine.GradientStops.Add(new M.GradientStop(M.Colors.Transparent,1));
    var o=new W.Point();
-   using(var d=coreDrawing.RenderOpen()){
-    d.PushTransform(new M.TranslateTransform(160,160));d.PushTransform(lensScale);
-    var shade=new M.RadialGradientBrush(M.Color.FromArgb(198,2,6,14),M.Color.FromArgb(0,2,6,14));
-    d.DrawEllipse(shade,null,o,24,24);
-    d.PushTransform(breath);d.DrawDrawing(symbol);d.Pop();
-    d.Pop();d.Pop();
+   using(var d=completionSurface.Open())d.DrawDrawing(surface);
+   using(var d=completionLens.RenderOpen()){
+    d.PushTransform(coreCenter);d.PushTransform(lensScale);
+    d.DrawDrawing(completionSurface);d.Pop();d.Pop();
    }
    using(var d=surface.Open()){
 
@@ -120,50 +120,19 @@ partial class Hud{
    double s=(1+.105*signal)*(1+.03*respiration)*h.scale*(.001+.999*Stage(deploy,0,.24)+.08*(Stage(deploy,.1,.23)-Stage(deploy,.23,.38)))*(h.scale<1?1+.45*(1-h.scale):1);
    size3D.ScaleX=size3D.ScaleY=size3D.ScaleZ=s; lensScale.ScaleX=lensScale.ScaleY=s;
    wheel.Angle=phase*1.6;
-   double wave=.5+.5*Math.Sin(cycle);
-   double v=.92+.15*wave+.15*h.pulse;
-   breath.ScaleX=breath.ScaleY=v;
    var c=h.tone;var l=h.glint;
+   UpdateNeuralCore(h,t,dt,signal);
    if(!tinted||c.ToArgb()!=lastTone||l.ToArgb()!=lastGlint){
     tinted=true;lastTone=c.ToArgb();lastGlint=l.ToArgb();
     edge.Color=M.Color.FromRgb(c.R,c.G,c.B);
    hot.Color=M.Color.FromRgb(l.R,l.G,l.B);
-   shine.GradientStops[1].Color=Alpha(edge.Color,210);
-   shine.GradientStops[2].Color=Alpha(edge.Color,0);
-   lens.GradientStops[0].Color=Alpha(M.Color.FromRgb((byte)(c.R*.3),(byte)(c.G*.3),(byte)(c.B*.3)),255);
+   lens.GradientStops[0].Color=M.Color.FromRgb((byte)(c.R*.3),(byte)(c.G*.3),(byte)(c.B*.3));
    lens.GradientStops[2].Color=M.Color.FromRgb((byte)(c.R*.32),(byte)(c.G*.32),(byte)(c.B*.32));
    lens.GradientStops[3].Color=edge.Color;
    }
    rimTurn.Angle=12*Math.Sin(cycle*.39);
-   reflection.X=3*Math.Sin(cycle*.49);reflection.Y=1.6*Math.Cos(cycle*.44);
+   reflection.X=3*Math.Sin(cycle*.49)+11*parallaxX;reflection.Y=1.6*Math.Cos(cycle*.44)+8*parallaxY;
    lens.GradientOrigin=new W.Point(.4+reflection.X*.019,.31+reflection.Y*.016);
-   if(lastGlyph==h.status)return;
-   lastGlyph=h.status;
-   using(var d=symbol.Open()){
-    var pen=new M.Pen(M.Brushes.White,3.1){StartLineCap=M.PenLineCap.Round,EndLineCap=M.PenLineCap.Round,LineJoin=M.PenLineJoin.Round};
-    string path=null;
-    switch(h.status){
-     case "LISTEN":path="M -12,-3 L -12,3 M -6,-7 L -6,7 M 0,-12 L 0,12 M 6,-7 L 6,7 M 12,-3 L 12,3";break;case "CODING":path="M -8,-7 L -15,0 -8,7 M 8,-7 L 15,0 8,7 M 3,-11 L -3,11";break;
-     case "RUNNING":path="M -12,-9 L -3,0 -12,9 M 1,9 L 13,9";break;
-     case "DONE":path="M -12,0 L -4,8 12,-9";break;
-     case "INPUT":path="M -5,-9 L -5,9 M 5,-9 L 5,9";break;
-     case "ERROR":path="M 0,-11 L 0,3 M 0,10 L 0,11";break;
-     case "OFFLINE":path="M -9,-9 L 9,9 M 9,-9 L -9,9";break;
-     case "IDLE":
-      d.DrawEllipse(shine,null,new W.Point(),23,23);
-      d.DrawEllipse(M.Brushes.White,null,new W.Point(),4,4);
-      d.DrawEllipse(null,new M.Pen(hot,1),new W.Point(),13,13);break;
-     default:
-      for(int i=-1;i<=1;i++)d.DrawEllipse(M.Brushes.White,null,new W.Point(i*10,0),2.8,2.8);break;
-    }
-    if(path!=null)d.DrawGeometry(null,pen,M.Geometry.Parse(path));
-   }
   }
  }
 }
-
-
-
-
-
-

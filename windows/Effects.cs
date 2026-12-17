@@ -29,7 +29,8 @@ partial class Hud {
   using(var brush=new SolidBrush(ice))
   using(var fmt=new StringFormat{Alignment=StringAlignment.Center}){
    g.FillRectangle(bg,-70,72,140,33);
-   g.DrawString(status+"   "+(int)span.TotalMinutes+":"+span.Seconds.ToString("00"),font,Brushes.White,0,74,fmt);
+   using(var title=StatusTitleBrush(new RectangleF(-64,74,128,16),ice))
+   g.DrawString(status+"   "+(int)span.TotalMinutes+":"+span.Seconds.ToString("00"),font,title,0,74,fmt);
    g.DrawString("CPU "+cpu+"   RAM "+ram,font,brush,0,88,fmt);
   }
  }

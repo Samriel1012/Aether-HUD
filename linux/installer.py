@@ -24,7 +24,7 @@ def main():
         index=verified(z)
         print('Aether HUD | verified',len(index),'files',flush=True)
         if mode=='--check':return
-        if mode not in ('install','--uninstall'):sys.exit('Use install, --check or --uninstall')
+        if mode not in ('install','--uninstall','--update'):sys.exit('Use install, --check or --uninstall')
         if platform.system()!='Linux' or not shutil.which('pacman'):sys.exit('Run this on CachyOS in Plasma.')
         if os.geteuid()==0:sys.exit('Run as your regular desktop user, without sudo.')
         if not os.environ.get('WAYLAND_DISPLAY'):sys.exit('Run inside your Wayland session.')
@@ -36,6 +36,7 @@ def main():
             if ROOT.exists():shutil.rmtree(ROOT)
             print('Removed HUD. Preferences and system packages retained.');return
         missing=[p for p in DEPS if subprocess.run(['pacman','-Qq',p],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode]
+        if missing and mode=='--update':sys.exit('Missing dependencies. Run the installer from the terminal to install them.')
         if missing:
             print('Installing required packages:',*missing,flush=True)
             subprocess.run(['sudo','pacman','-S','--needed',*missing],check=True)
@@ -59,9 +60,17 @@ def main():
             path.write_text(entry(caption,cmd))
         log=ROOT/'startup.log'
         with log.open('w') as out:
-            p=subprocess.Popen(['/usr/bin/python3',str(ROOT/'hud.py'),'demo'],env=env,stdout=out,stderr=out,start_new_session=True)
+            p=subprocess.Popen(['/usr/bin/python3',str(ROOT/'hud.py'),'open' if mode=='--update' else 'demo'],env=env,stdout=out,stderr=out,start_new_session=True)
         time.sleep(2)
         if p.poll() not in (None,0):sys.exit('Launch failed. See '+str(log))
         print('Installed. Look for Aether HUD in the tray and Aether Demo in the app menu.')
         print('Uninstall with python3 "'+sys.argv[0]+'" --uninstall')
-if __name__=='__main__':main()
+if __name__=='__main__':
+    try:
+        main()
+    finally:
+        if '--update' in sys.argv:
+            downloaded=Path(sys.argv[0]).resolve()
+            if downloaded.name=='Aether-CachyOS.pyz' and downloaded.parent.parent==Path(tempfile.gettempdir()).resolve() and downloaded.parent.name.startswith('aether-update-'):
+                downloaded.unlink(missing_ok=True)
+                downloaded.parent.rmdir()

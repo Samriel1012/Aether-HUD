@@ -3,7 +3,7 @@ partial class Hud{
   profiling=true;using(var hud=new Hud())using(var proc=System.Diagnostics.Process.GetCurrentProcess()){
    hud.Show();hud.intro=false;hud.bass.idle=false;
    foreach(bool gpu in new[]{false,true}){
-    hud.want3D=gpu;hud.ApplyPower(System.Windows.Forms.SystemInformation.PowerStatus.PowerLineStatus);
+    hud.want3D=gpu;hud.ApplyPower(System.Windows.Forms.PowerLineStatus.Online);
     if(gpu&&hud.orbital==null)break;
     foreach(string test in new[]{"full","mini","blend"}){
      hud.scale=test=="mini"?.4f:1;hud.status="IDLE";hud.palette=null;hud.over=false;

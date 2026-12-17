@@ -16,6 +16,7 @@ Thumbs.db
 # Machine-specific settings, sessions and credentials
 preferences.txt
 effects.txt
+experience.txt
 sound-volume.txt
 sync-*.txt
 voice.enabled
@@ -29,3 +30,8 @@ settings.json
 *.key
 terminal-position.txt
 hud-size.txt
+peek-position.txt
+state-colors.txt
+idle-speed.txt
+recent-activity.tsv
+recent-activity.tsv.*.tmp
